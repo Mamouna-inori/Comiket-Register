@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AddIcon, Alert, Box, Button, Card,
+  AddIcon, Alert, AmountKeypad, Box, Button, Card,
   CardContent, CircularProgress, Divider, EditIcon, FormControl,
   Grid, IconButton, InputLabel, List, ListItem, ListItemText, ToggleButton,
   DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
@@ -145,14 +145,27 @@ function confirmBeep() {
 // ブラウザの戻る操作は history に1段積んで受け、入力途中なら破棄確認画面を出す。
 const CLOSE_LABELS = ['キャンセル', '戻る', '閉じる', 'やめる'];
 
-// 全画面の差し替え（ユーザー管理→編集など）では、旧画面の後始末で積んだ
-// history を戻す際の popstate が、差し替え先の新画面に届いて新画面まで
-// 閉じてしまう（遷移方法によって一覧・編集画面が表示されないバグの原因）。
-// 自分で戻した分の popstate は数えて読み捨てる。
-let suppressedPops = 0;
-function historyBackSuppressed() {
-  suppressedPops += 1;
-  window.history.back();
+// 履歴管理の根本方針: 閉じる際に history.back() は呼ばない。
+// back() は非同期トラバーサルで、差し替え遷移（ユーザー管理→編集など）では
+// 後始末の back() と新画面の pushState が競合し、履歴の現在位置が表示中の
+// 画面とずれて、後のキャンセルで余分に1段戻ってページごと離脱していた。
+// 代わりに、閉じた画面の履歴エントリは replaceState で「消費済み」に印を付け、
+// 全画面が開いていない状態でブラウザの戻る/進むが消費済み（または閉じた画面の）
+// エントリに着地したら、自動で1段戻って読み飛ばす。初期エントリ（state=null）
+// では止まるので、アプリ外への離脱は通常のブラウザ挙動どおり。
+let openFullScreens = 0;
+let fullScreenSeq = 0;
+let globalPopSkipInstalled = false;
+function installGlobalPopSkip() {
+  if (globalPopSkipInstalled) return;
+  globalPopSkipInstalled = true;
+  window.addEventListener('popstate', () => {
+    if (openFullScreens > 0) return;
+    const s = window.history.state as
+      | { timsScreen?: string; timsConsumed?: boolean }
+      | null;
+    if (s && (s.timsScreen || s.timsConsumed)) window.history.back();
+  });
 }
 
 function FullScreen(props: {
@@ -168,19 +181,30 @@ function FullScreen(props: {
   stateRef.current.confirmDiscard = confirmDiscard;
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
+  const screenIdRef = useRef(0);
+  if (screenIdRef.current === 0) screenIdRef.current = ++fullScreenSeq;
+  // 自分の履歴エントリが現在位置なら「消費済み」に印を付ける（戻らない）
+  const markConsumed = () => {
+    const s = window.history.state as { timsId?: number } | null;
+    if (s?.timsId === screenIdRef.current) {
+      window.history.replaceState({ timsConsumed: true }, '');
+    }
+  };
 
   useEffect(() => {
-    window.history.pushState({ timsScreen: props.code }, '');
+    installGlobalPopSkip();
+    openFullScreens += 1;
+    const entry = { timsScreen: props.code, timsId: screenIdRef.current };
+    window.history.pushState(entry, '');
     const onPop = () => {
-      if (suppressedPops > 0) { suppressedPops -= 1; return; }
       if (stateRef.current.closed) return;
       if (stateRef.current.confirmDiscard) {
         // 破棄確認中の戻る = 入力画面へ戻る
         setConfirmDiscard(false);
-        window.history.pushState({ timsScreen: props.code }, '');
+        window.history.pushState(entry, '');
       } else if (stateRef.current.dirty) {
         setConfirmDiscard(true);
-        window.history.pushState({ timsScreen: props.code }, '');
+        window.history.pushState(entry, '');
       } else {
         stateRef.current.closed = true;
         onCloseRef.current();
@@ -189,22 +213,21 @@ function FullScreen(props: {
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);
-      // 確定等で親が閉じた場合も積んだ history を戻す
+      openFullScreens -= 1;
+      // 確定・差し替え等で親が閉じた場合も、自分のエントリに消費済みの印を付ける
       if (!stateRef.current.closed) {
         stateRef.current.closed = true;
-        if ((window.history.state as { timsScreen?: string } | null)?.timsScreen) {
-          historyBackSuppressed();
-        }
+        markConsumed();
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ボタン等で閉じる場合は積んだ history を1段戻してから閉じる
+  // ボタン等で閉じる場合は履歴を戻さず、自分のエントリに消費済みの印を付ける
   const close = () => {
     if (stateRef.current.closed) return;
     stateRef.current.closed = true;
-    historyBackSuppressed();
+    markConsumed();
     onCloseRef.current();
   };
 
@@ -372,10 +395,10 @@ function CountsEditor(props: {
         <table className="ttable tcounts-table">
           <thead>
             <tr>
-              <th className="num">金種</th>
-              <th className="ctr">枚数</th>
-              {hasMax && <th className="num">在庫</th>}
-              <th className="num">金額</th>
+              <th className="num col-denom">金種</th>
+              <th className="ctr col-count-ctrl">枚数</th>
+              {hasMax && <th className="num col-stock">在庫</th>}
+              <th className="num col-amount">金額</th>
             </tr>
           </thead>
           <tbody>
@@ -423,14 +446,14 @@ function CountsEditor(props: {
   );
 }
 
-function DenomChips({ counts }: { counts: Counts }) {
+function DenomChips({ counts, large }: { counts: Counts; large?: boolean }) {
   const c = normalizeCounts(counts);
   const parts = DENOMINATIONS.filter((d) => (c[String(d)] || 0) !== 0);
   if (parts.length === 0) return <Typography variant="body2" color="text.secondary">なし</Typography>;
   return (
     <div className="ttable-wrap">
-      <table className="ttable">
-        <thead><tr><th className="num">金種</th><th className="num">枚数</th><th className="num">金額</th></tr></thead>
+      <table className={large ? 'ttable tchange-table' : 'ttable'}>
+        <thead><tr><th className="num col-denom">金種</th><th className="num col-count">枚数</th><th className="num col-amount">金額</th></tr></thead>
         <tbody>
           {parts.map((d) => (
             <tr key={d}>
@@ -616,17 +639,32 @@ function entryDetail(e: LedgerEntry): string {
 
 // ---------------- 全画面群 ----------------
 
+/** 会計確定後にお釣り画面へ渡す結果（確定時点のスナップショット） */
+interface ChangeResult {
+  total: number;
+  receivedTotal: number;
+  changeDue: number;
+  /** 台帳に記録したお釣り金種（提案、または手動指定分） */
+  change: Counts;
+  /** レジ残高＋受取分（実際に渡せる金種の上限） */
+  available: Counts;
+  actor: string;
+}
+
 function CheckoutScreen(props: {
   lines: SaleLine[];
   total: number;
   drawer: Counts;
   actor: string;
   onClose: () => void;
-  onConfirm: (sale: LedgerEntry, adjust: LedgerEntry | null) => void;
+  onConfirm: (sale: LedgerEntry, adjust: LedgerEntry | null, result: ChangeResult) => void;
 }) {
   const [received, setReceived] = useState<Counts>(emptyCounts());
-  const [manual, setManual] = useState(false);
-  const [manualChange, setManualChange] = useState<Counts>(emptyCounts());
+  // 受け取った金種の手動指定（通常は金額入力→標準構成で記録する）
+  const [manualReceived, setManualReceived] = useState(false);
+  // お釣りをちょうど作れない場合のみ、確定前に実際に渡す金種を指定する逃げ道
+  const [manualChange, setManualChange] = useState(false);
+  const [manualChangeCounts, setManualChangeCounts] = useState<Counts>(emptyCounts());
   const receivedTotal = countsTotal(received);
   const changeDue = receivedTotal - props.total;
   const available = useMemo(() => addCounts(props.drawer, received), [props.drawer, received]);
@@ -634,7 +672,7 @@ function CheckoutScreen(props: {
     () => (changeDue >= 0 ? makeChange(changeDue, available) : null),
     [changeDue, available],
   );
-  const actualChange = manual ? manualChange : suggestion ?? emptyCounts();
+  const actualChange = manualChange ? manualChangeCounts : suggestion ?? emptyCounts();
   const actualTotal = countsTotal(actualChange);
   const diff = changeDue - actualTotal;
   const overCounts = DENOMINATIONS.some(
@@ -644,17 +682,21 @@ function CheckoutScreen(props: {
     props.lines.length > 0 &&
     receivedTotal >= props.total &&
     !overCounts &&
-    (suggestion !== null || manual);
+    (suggestion !== null || manualChange);
 
+  const setReceivedAmount = (counts: Counts) => {
+    setReceived(counts);
+    setManualReceived(false);
+    setManualChange(false);
+  };
   const setQuick = (kind: 'exact' | number) => {
     if (kind === 'exact') {
       const unlimited: Counts = {};
       for (const d of DENOMINATIONS) unlimited[String(d)] = 999;
-      setReceived(makeChange(props.total, unlimited) ?? emptyCounts());
+      setReceivedAmount(makeChange(props.total, unlimited) ?? emptyCounts());
     } else {
-      setReceived({ ...emptyCounts(), [String(kind)]: 1 });
+      setReceivedAmount({ ...emptyCounts(), [String(kind)]: 1 });
     }
-    setManual(false);
   };
 
   const confirm = () => {
@@ -681,7 +723,14 @@ function CheckoutScreen(props: {
             note: `お釣り差額（本来${yen(changeDue)}・実際${yen(actualTotal)}）`,
           }
         : null;
-    props.onConfirm(sale, adjust);
+    props.onConfirm(sale, adjust, {
+      total: props.total,
+      receivedTotal,
+      changeDue,
+      change: normalizeCounts(actualChange),
+      available: normalizeCounts(available),
+      actor: props.actor,
+    });
   };
 
   return (
@@ -690,7 +739,7 @@ function CheckoutScreen(props: {
         <Stack spacing={1} className="tform-stack">
           <div className="ttable-wrap">
             <table className="ttable">
-              <thead><tr><th>頒布物</th><th className="num">単価</th><th className="num">数量</th><th className="num">金額</th></tr></thead>
+              <thead><tr><th>頒布物</th><th className="num col-price">単価</th><th className="num col-qty">数量</th><th className="num col-amount">金額</th></tr></thead>
               <tbody>
                 {props.lines.map((l) => (
                   <tr key={l.itemId}>
@@ -711,45 +760,74 @@ function CheckoutScreen(props: {
                 {d.toLocaleString()}円
               </Button>
             ))}
-            <Button size="small" className="tbtn-immediate" onClick={() => { setReceived(emptyCounts()); setManual(false); }}>
+            <Button size="small" className="tbtn-immediate" onClick={() => setReceivedAmount(emptyCounts())}>
               クリア
             </Button>
           </Stack>
-          <CountsEditor label="受け取った金種" value={received} onChange={(c) => { setReceived(c); setManual(false); }} />
+          <AmountKeypad
+            label="受け取った額"
+            value={receivedTotal}
+            onChange={(v) => {
+              const unlimited: Counts = {};
+              for (const d of DENOMINATIONS) unlimited[String(d)] = 999;
+              setReceivedAmount(makeChange(v, unlimited) ?? emptyCounts());
+            }}
+          />
+          <ToggleButton
+            checked={manualReceived}
+            label="受け取った金種を手動で指定"
+            onChange={setManualReceived}
+          />
+          {manualReceived && (
+            <CountsEditor
+              label="受け取った金種"
+              value={received}
+              onChange={(c) => { setReceived(c); setManualChange(false); }}
+            />
+          )}
           {receivedTotal < props.total && (
             <Alert severity="warning">あと {yen(props.total - receivedTotal)} 足りません</Alert>
           )}
           {receivedTotal >= props.total && (
             <>
-              <Typography variant="h6">お釣り {yen(changeDue)}</Typography>
-              {suggestion !== null && !manual && <DenomChips counts={suggestion} />}
-              {suggestion === null && !manual && (
-                <Alert severity="error">
-                  レジ内の金種ではお釣りをちょうど作れません。手動で実際に渡す金種を入力してください（差額は調整として記録されます）。
-                </Alert>
+              <Typography variant="h6">
+                お釣り {yen(changeDue)}
+                {changeDue === 0 ? '（ちょうど）' : ''}
+              </Typography>
+              {suggestion !== null && (
+                <Typography variant="body2" color="text.secondary">
+                  確定後にお渡しする金種を表示します。
+                </Typography>
               )}
-              <ToggleButton
-                checked={manual}
-                label="実際に渡す金種を手動で指定"
-                onChange={(checked) => {
-                  setManual(checked);
-                  if (checked) setManualChange(suggestion ?? emptyCounts());
-                }}
-              />
-              {manual && (
-                <CountsEditor
-                  label="実際に渡すお釣り"
-                  value={manualChange}
-                  onChange={setManualChange}
-                  maxCounts={available}
-                />
+              {suggestion === null && (
+                <>
+                  <Alert severity="error">
+                    レジ内の金種ではお釣りをちょうど作れません。実際に渡す金種を手動で指定してください（差額は調整として記録されます）。
+                  </Alert>
+                  <ToggleButton
+                    checked={manualChange}
+                    label="実際に渡す金種を手動で指定"
+                    onChange={(checked) => {
+                      setManualChange(checked);
+                      if (checked) setManualChangeCounts(emptyCounts());
+                    }}
+                  />
+                  {manualChange && (
+                    <CountsEditor
+                      label="実際に渡すお釣り"
+                      value={manualChangeCounts}
+                      onChange={setManualChangeCounts}
+                      maxCounts={available}
+                    />
+                  )}
+                  {manualChange && diff !== 0 && (
+                    <Alert severity="info">
+                      本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
+                    </Alert>
+                  )}
+                  {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
+                </>
               )}
-              {manual && diff !== 0 && (
-                <Alert severity="info">
-                  本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
-                </Alert>
-              )}
-              {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
             </>
           )}
         </Stack>
@@ -758,6 +836,106 @@ function CheckoutScreen(props: {
         <Button onClick={props.onClose}>戻る</Button>
         <Button variant="contained" className={canConfirm ? 'tbtn-set-blink' : undefined} disabled={!canConfirm} onClick={confirm}>
           会計を確定
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
+/**
+ * お釣り表示画面（会計確定後）。
+ * 渡す金種を大きく表示し、実際に渡した金種が記録と違う場合は
+ * ここで手動修正して差額を調整として記録できる。
+ */
+function ChangeScreen(props: {
+  result: ChangeResult;
+  onClose: () => void;
+  onCorrect: (adjust: LedgerEntry) => void;
+}) {
+  const { result } = props;
+  const [manual, setManual] = useState(false);
+  const [actual, setActual] = useState<Counts>(result.change);
+  // 台帳に記録済みのお釣り金種（修正を記録するたびに更新）
+  const [recorded, setRecorded] = useState<Counts>(result.change);
+  const actualTotal = countsTotal(actual);
+  const recordedTotal = countsTotal(recorded);
+  const diff = recordedTotal - actualTotal;
+  const denomDiffers = DENOMINATIONS.some(
+    (d) => (actual[String(d)] || 0) !== (recorded[String(d)] || 0),
+  );
+  const overCounts = DENOMINATIONS.some(
+    (d) => (actual[String(d)] || 0) > (result.available[String(d)] || 0),
+  );
+  const canCorrect = manual && denomDiffers && !overCounts;
+
+  const correct = () => {
+    const deltaCounts: Counts = {};
+    for (const d of DENOMINATIONS) {
+      deltaCounts[String(d)] = (recorded[String(d)] || 0) - (actual[String(d)] || 0);
+    }
+    props.onCorrect({
+      id: newId(),
+      type: 'adjust',
+      createdAt: Date.now(),
+      actor: result.actor,
+      target: result.actor,
+      deltaCounts,
+      amount: diff,
+      note: `お釣り差額（本来${yen(result.changeDue)}・実際${yen(actualTotal)}）`,
+    });
+    setRecorded(normalizeCounts(actual));
+  };
+
+  return (
+    <FullScreen code="C01AB" title="お釣り" onClose={props.onClose}>
+      <ScreenBody>
+        <Stack spacing={1}>
+          <Typography variant="h4" sx={{ color: TIMS.green }}>
+            お釣り {yen(result.changeDue)}
+            {result.changeDue === 0 ? '（ちょうど）' : ''}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            合計 {yen(result.total)} ／ 受け取り {yen(result.receivedTotal)}
+          </Typography>
+          {result.changeDue === 0 && !manual ? (
+            <Typography variant="body1">お渡しする金種はありません。</Typography>
+          ) : (
+            !manual && <DenomChips counts={recorded} large />
+          )}
+          <ToggleButton
+            checked={manual}
+            label="実際に渡した金種が違う"
+            onChange={(checked) => {
+              setManual(checked);
+              if (checked) setActual(recorded);
+            }}
+          />
+          {manual && (
+            <>
+              <CountsEditor
+                label="実際に渡したお釣り"
+                value={actual}
+                onChange={setActual}
+                maxCounts={result.available}
+              />
+              {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
+              {denomDiffers && !overCounts && (
+                <Alert severity="info">
+                  本来のお釣りとの差額 {yen(result.changeDue - actualTotal)} は、{result.actor} の調整として記録されます。
+                </Alert>
+              )}
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ justifyContent: 'flex-end' }}>
+                <Button variant="contained" disabled={!canCorrect} onClick={correct}>
+                  差額を調整として記録
+                </Button>
+              </Stack>
+            </>
+          )}
+        </Stack>
+      </ScreenBody>
+      <ScreenActions>
+        <Button variant="contained" className="tbtn-set-blink" onClick={props.onClose}>
+          次へ
         </Button>
       </ScreenActions>
     </FullScreen>
@@ -864,12 +1042,10 @@ function WithdrawScreen(props: {
                 : '渡し過ぎとして配分残高に残ります（後渡しで調整してください）。'}
             </Alert>
           )}
-          <TextField
-            label={props.settlement ? '渡す額（円）' : '出金額（円）'}
-            type="number"
-            value={amount || ''}
-            onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
-            inputProps={{ min: 0, inputMode: 'numeric' }}
+          <AmountKeypad
+            label={props.settlement ? '渡す額' : '出金額'}
+            value={amount}
+            onChange={(v) => { setAmount(v); setManual(false); }}
           />
           {!props.settlement && amount > withdrawable && (
             <Alert severity="error">出金可能額を超えています</Alert>
@@ -935,9 +1111,18 @@ function AdjustScreen(props: {
   const [kind, setKind] = useState<'expense' | 'shortage' | 'surplus'>('expense');
   const [target, setTarget] = useState(props.actor);
   const [counts, setCounts] = useState<Counts>(emptyCounts());
+  const [amount, setAmount] = useState(0);
   const [note, setNote] = useState('');
   const total = countsTotal(counts);
   const sign = kind === 'surplus' ? 1 : -1;
+  // テンキーで金額を入れると金種表へ提案を反映する（手動編集も可、合計と連動）
+  const applyAmount = (v: number, k: typeof kind) => {
+    setAmount(v);
+    const unlimited: Counts = {};
+    for (const d of DENOMINATIONS) unlimited[String(d)] = 999;
+    const suggestion = makeChange(v, k === 'surplus' ? unlimited : props.drawer);
+    if (suggestion) setCounts(suggestion);
+  };
   const overCounts =
     sign < 0 &&
     DENOMINATIONS.some((d) => (counts[String(d)] || 0) > (props.drawer[String(d)] || 0));
@@ -948,17 +1133,27 @@ function AdjustScreen(props: {
         <Stack spacing={1} className="tform-stack">
           <FormControl fullWidth size="small">
             <InputLabel>種別</InputLabel>
-            <Select code="C07BB" label="種別" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <Select code="C07BB" label="種別" value={kind} onChange={(e) => { const k = e.target.value as typeof kind; setKind(k); applyAmount(amount, k); }}>
               <MenuItem value="expense">経費支出（レジから出す・負担者の配分が減る）</MenuItem>
               <MenuItem value="shortage">現金不足（実物が台帳より少ない・負担者の配分が減る）</MenuItem>
               <MenuItem value="surplus">現金余剰（実物が台帳より多い・対象者の配分が増える）</MenuItem>
             </Select>
           </FormControl>
           <UserSelect users={props.users} value={target} onChange={setTarget} label="負担者／対象ユーザー" code="C07BB" />
+          <AmountKeypad
+            label="調整額"
+            value={amount}
+            onChange={(v) => applyAmount(v, kind)}
+          />
+          {amount !== total && (
+            <Alert severity="error">
+              レジ内の金種では {yen(amount)} をちょうど作れません。下の金種表で実際に動く金種を指定してください。
+            </Alert>
+          )}
           <CountsEditor
             label="対象の金種"
             value={counts}
-            onChange={setCounts}
+            onChange={(c) => { setCounts(c); setAmount(countsTotal(c)); }}
             maxCounts={sign < 0 ? props.drawer : undefined}
           />
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -969,8 +1164,8 @@ function AdjustScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
-          className={total > 0 && !overCounts ? 'tbtn-set-blink' : undefined}
-          disabled={total <= 0 || overCounts}
+          className={total > 0 && !overCounts && amount === total ? 'tbtn-set-blink' : undefined}
+          disabled={total <= 0 || overCounts || amount !== total}
           onClick={() => {
             const delta: Counts = {};
             for (const d of DENOMINATIONS) delta[String(d)] = sign * (counts[String(d)] || 0);
@@ -1112,12 +1307,10 @@ function TransferScreen(props: {
                 : '渡し過ぎとして配分残高に残ります（後渡しで調整してください）。'}
             </Alert>
           )}
-          <TextField
-            label="受け渡し額（円）"
-            type="number"
-            value={amount || ''}
-            onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
-            inputProps={{ min: 0, inputMode: 'numeric' }}
+          <AmountKeypad
+            label="受け渡し額"
+            value={amount}
+            onChange={(v) => { setAmount(v); setManual(false); }}
           />
           {!props.settlement && amount > withdrawable && (
             <Alert severity="error">出金可能額を超えています</Alert>
@@ -1332,6 +1525,8 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [wakeLock, setWakeLock] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  // 会計確定後のお釣り表示画面（確定時点のスナップショット）
+  const [changeResult, setChangeResult] = useState<ChangeResult | null>(null);
   const [reserveOpen, setReserveOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
@@ -1728,7 +1923,7 @@ export default function App() {
           <div className="ttable-wrap">
             <table className="ttable tcart-table">
               <thead>
-                <tr><th>頒布物</th><th className="ctr">数量</th><th className="num">金額</th></tr>
+                <tr><th>頒布物</th><th className="ctr col-count-ctrl">数量</th><th className="num col-amount">金額</th></tr>
               </thead>
               <tbody>
                 {cartLines.map((l) => (
@@ -2073,7 +2268,7 @@ export default function App() {
               <Typography variant="h6" sx={{ mb: 0.5 }}>レジ金 — 合計 {yen(agg.drawerTotal)}</Typography>
               <div className="ttable-wrap">
                 <table className="ttable">
-                  <thead><tr><th className="num">金種</th><th className="num">枚数</th><th className="num">金額</th></tr></thead>
+                  <thead><tr><th className="num col-denom">金種</th><th className="num col-count">枚数</th><th className="num col-amount">金額</th></tr></thead>
                   <tbody>
                     {DENOMINATIONS.map((d) => {
                       const n = agg.drawer[String(d)] || 0;
@@ -2107,7 +2302,7 @@ export default function App() {
               <div className="ttable-wrap">
                 <table className="ttable">
                   <thead>
-                    <tr><th>ユーザー</th><th className="num">配分額</th><th className="num">出金可能</th><th>内訳</th></tr>
+                    <tr><th>ユーザー</th><th className="num col-amount">配分額</th><th className="num col-amount">出金可能</th><th>内訳</th></tr>
                   </thead>
                   <tbody>
                     {users.map((u) => {
@@ -2199,7 +2394,7 @@ export default function App() {
               <Typography variant="subtitle2" gutterBottom>ユーザー別</Typography>
               <div className="ttable-wrap">
                 <table className="ttable">
-                  <thead><tr><th>ユーザー</th><th className="num">配分額</th><th>内訳</th></tr></thead>
+                  <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th><th>内訳</th></tr></thead>
                   <tbody>
                     {users.map((u) => {
                       const s = agg.users[u];
@@ -2221,7 +2416,7 @@ export default function App() {
               <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>頒布物別</Typography>
               <div className="ttable-wrap">
                 <table className="ttable">
-                  <thead><tr><th>頒布物</th><th className="num">販売数</th><th className="num">売上</th></tr></thead>
+                  <thead><tr><th>頒布物</th><th className="num col-salesqty">販売数</th><th className="num col-amount">売上</th></tr></thead>
                   <tbody>
                     {Object.values(agg.items).map((s) => (
                       <tr key={s.itemId}>
@@ -2337,7 +2532,7 @@ export default function App() {
                           ) : (
                             <div className="ttable-wrap">
                               <table className="ttable">
-                                <thead><tr><th>ユーザー</th><th className="num">配分額</th></tr></thead>
+                                <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th></tr></thead>
                                 <tbody>
                                   {rows.map((x) => (
                                     <tr key={x.user}>
@@ -2378,7 +2573,7 @@ export default function App() {
   );
 
   const subScreenOpen = Boolean(
-    checkoutOpen || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
+    checkoutOpen || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
     settlementPay || itemScreen || eventScreenOpen || cancelTarget ||
     userNameScreen || userManageOpen,
   );
@@ -2391,13 +2586,24 @@ export default function App() {
       drawer={agg.drawer}
       actor={user}
       onClose={() => setCheckoutOpen(false)}
-      onConfirm={(sale, adjust) => {
+      onConfirm={(sale, adjust, result) => {
         writeEntry(eventId, sale);
         if (adjust) writeEntry(eventId, adjust);
         setCart({});
         setCheckoutOpen(false);
+        setChangeResult(result);
         if (soundOn) confirmBeep();
         setNotice(`会計を記録しました（${yen(sale.total ?? 0)}）`);
+      }}
+    />
+  )}
+  {changeResult && user && eventId && (
+    <ChangeScreen
+      result={changeResult}
+      onClose={() => setChangeResult(null)}
+      onCorrect={(adjust) => {
+        writeEntry(eventId, adjust);
+        setNotice('お釣り差額を調整として記録しました');
       }}
     />
   )}

@@ -234,13 +234,35 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 /* ---- 表（exe C07AA案内設定の黒パネル表: blackPanel 609x229、地0黒・文字215白・
    罫線232、見出し列113・値列439、行高22、フォント18） ---- */
 .ttable-wrap{background:#000;border:1px solid var(--line);overflow-x:auto}
-table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font-size:16px}
+/* table-layout固定＋数値列の固定幅で、桁数が変わっても列幅が変わらない */
+table.ttable{
+  width:100%;border-collapse:collapse;background:#000;color:#fff;font-size:16px;
+  table-layout:fixed;font-variant-numeric:tabular-nums;
+}
 .ttable th,.ttable td{
   border:1px solid var(--line);padding:1px 6px;height:24px;
   text-align:left;vertical-align:middle;overflow-wrap:anywhere;
 }
 .ttable th{color:#fff;font-weight:normal;white-space:nowrap}
-.ttable td.num,.ttable th.num{text-align:right;white-space:nowrap}
+.ttable td.num,.ttable th.num{
+  text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-variant-numeric:tabular-nums;
+}
+/* 数値列の固定幅（最大桁数分を確保。見出し行の幅で列が決まる） */
+.ttable th.col-amount{width:108px}   /* 金額・配分額・売上: -100,000円級 */
+.ttable th.col-price{width:96px}     /* 単価: 10,000円級 */
+.ttable th.col-denom{width:92px}     /* 金種: 10,000円 */
+.ttable th.col-qty{width:56px}       /* 数量 */
+.ttable th.col-count{width:72px}     /* 枚数: 100枚級 */
+.ttable th.col-salesqty{width:72px}  /* 販売数: 100点級 */
+.ttable th.col-stock{width:60px}     /* 在庫: 100枚級 */
+.ttable th.col-count-ctrl{width:152px} /* − 枚数 ＋ 操作列 */
+/* お釣り表示画面の金種表は大きく */
+table.tchange-table{font-size:20px}
+.tchange-table th,.tchange-table td{height:34px;padding:2px 8px}
+.tchange-table th.col-denom{width:116px}
+.tchange-table th.col-count{width:88px}
+.tchange-table th.col-amount{width:132px}
 .ttable td.ctr,.ttable th.ctr{text-align:center;white-space:nowrap}
 .ttable tr.ttotal td{border-top:2px solid var(--line);color:var(--yellow)}
 .ttable tr.tselected td{background:var(--selected-bg);color:var(--selected-text)}
@@ -377,8 +399,8 @@ table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font
 .tcart-panel{flex-shrink:0;max-height:46%;overflow-y:auto;padding:8px}
 .tcart-head{display:flex;align-items:center;min-height:24px;margin-bottom:6px}
 .tcart-table td{height:44px;overflow-wrap:normal;word-break:keep-all}
-.tcart-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-.tcart-recipient{display:block;color:var(--text-dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.tcart-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tcart-recipient{display:block;color:var(--text-dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tcart-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
 .tcart-actions .tbtn{min-width:105px;min-height:46px}
 .tfunction-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -389,4 +411,30 @@ table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font
   .titem-btn{min-height:116px}
   .tcart-panel{max-height:100%;overflow-y:auto}
   .tfunction-row .tbtn{min-width:105px;min-height:46px}
+}
+
+/* ---- 金額テンキー（exe C02AA行先設定: 全面パネル778x99、キー48x39ピッチ50の
+   2段ストリップ、入力中の値欄は黄色地。金額用に１〜０・00・←・クリア） ---- */
+.tkeypad{border:1px solid var(--line-dim);padding:6px}
+.tkeypad-head{
+  display:flex;align-items:center;gap:12px;min-height:36px;padding:0 2px 6px;
+}
+.tkeypad-label{color:#fff;white-space:nowrap}
+.tkeypad-value{
+  margin-left:auto;min-width:150px;padding:2px 10px;text-align:right;
+  background:var(--selected-bg);color:var(--selected-text);
+  border:1px solid var(--line);font-size:20px;line-height:1.3;white-space:nowrap;
+}
+.tkeypad-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.tkey{min-height:44px;padding:2px 1px;font-size:18px}
+.tkey-clear{grid-column:span 2;font-size:16px}
+@media (min-width:600px){
+  .tkeypad-keys{grid-template-columns:repeat(13,1fr)}
+  .tkey{min-height:46px}
+  .tkey-clear{grid-column:auto}
+}
+@media (min-width:900px){
+  .tform-stack>.tkeypad{grid-column:1/-1}
+  .tkeypad{padding:8px}
+  .tkey{min-height:48px;font-size:20px}
 }

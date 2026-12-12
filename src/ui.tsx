@@ -381,6 +381,62 @@ export function ToggleButton(
   );
 }
 
+/**
+ * 金額テンキー（exe C02AA行先設定のキーボード再現）:
+ * exeは本文下部の全面パネル（11,286・778x99）に48x39キー（ピッチ50）を
+ * 2段並べる（上段=英字＋無し、下段=１〜０＋←↑↓→）。入力中の値欄は
+ * 黄色地。金額用に数字キー＋00＋←（1文字消去）＋クリアへ置き換え、
+ * PC幅はexe同様の1段ストリップ、スマホは7列×2段に折る。
+ * キーは通常ベベルボタン（押下で凹み、ビープはボタン共通処理）。
+ */
+export function AmountKeypad(
+  props: {
+    label: string; value: number; disabled?: boolean;
+    onChange: (value: number) => void;
+  },
+) {
+  const MAX = 99999999; // 8桁まで
+  const append = (digits: string) => {
+    const next = Number(`${props.value || ''}${digits}`);
+    if (next <= MAX) props.onChange(next);
+  };
+  const keys: { text: string; aria: string; act: () => void; cls?: string }[] = [
+    ...['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((d) => ({
+      text: d, aria: d, act: () => append(d),
+    })),
+    { text: '00', aria: '00', act: () => append('00') },
+    {
+      text: '←', aria: '1文字消去',
+      act: () => props.onChange(Math.trunc(props.value / 10)),
+    },
+    { text: 'クリア', aria: 'クリア', act: () => props.onChange(0), cls: 'tkey-clear' },
+  ];
+  return (
+    <div className="tkeypad">
+      <div className="tkeypad-head">
+        <span className="tkeypad-label">{props.label}</span>
+        <span className="tkeypad-value" aria-label={`${props.label} ${props.value}円`}>
+          {props.value.toLocaleString()}円
+        </span>
+      </div>
+      <div className="tkeypad-keys">
+        {keys.map((k) => (
+          <button
+            key={k.text}
+            type="button"
+            className={['tbtn', 'tkey', k.cls ?? ''].join(' ')}
+            aria-label={k.aria}
+            disabled={props.disabled}
+            onClick={k.act}
+          >
+            {k.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function FormControl(
   props: CommonProps & { fullWidth?: boolean; size?: string; disabled?: boolean },
 ) {
