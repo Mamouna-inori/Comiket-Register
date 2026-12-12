@@ -51,6 +51,12 @@ export interface UserInfo {
    * 共有先モードのレコードに同じ値が入り、改名は全てへ伝播する。
    */
   sharedKey?: string;
+  /**
+   * そのモードから除外された墓標レコード。物理削除すると初期ユーザー補完で
+   * 復活するため、除外はこの印で表す。台帳・頒布物の名前参照は残り、
+   * 集計は保存ユーザー∪台帳出現名で行うため金額は消えない。
+   */
+  excluded?: boolean;
 }
 
 export interface EventInfo {

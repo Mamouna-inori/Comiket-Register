@@ -365,14 +365,16 @@ export function planUserRename(args: {
           oldName, newName, actor, now,
         ),
       });
-    } else if (sharedKey && sharedModesOf(sharedKey).includes(m)) {
+    } else if (sharedKey) {
+      // 所属編集で任意のモード組合せになり得るため、共有先は定義表ではなく
+      // 実際にレコードが存在するモードで判定する（除外墓標も改名に追随）
       const counterpart = dataset?.users.find((u) => sharedKeyOf(m, u) === sharedKey);
       if (counterpart) {
         plan.userWrites.push({
           mode: m,
           user: renamedRecord({ ...counterpart, sharedKey }, oldName, newName, actor, now),
         });
-      } else {
+      } else if (sharedModesOf(sharedKey).includes(m)) {
         // 共有先が未初期化でも新名で先に作る（初期化の旧名復活防止）
         const seed = seedUsers(m).find((u) => u.sharedKey === sharedKey);
         if (seed) {
@@ -416,4 +418,36 @@ export function planUserRename(args: {
     }
   }
   return plan;
+}
+
+
+/** そのモードの一覧から同一人物のレコードを探す（sharedKey優先、無ければ名前） */
+export function findPersonRecord(
+  mode: ModeId,
+  users: UserInfo[],
+  sharedKey: string | undefined,
+  name: string,
+): UserInfo | undefined {
+  if (sharedKey) {
+    const byKey = users.find((u) => sharedKeyOf(mode, u) === sharedKey);
+    if (byKey) return byKey;
+  }
+  return users.find((u) => u.name === name);
+}
+
+/**
+ * ユーザーが現在所属しているモード一覧。
+ * 除外墓標（excluded）のモードは含めない。sharedKey未設定の単独ユーザーは
+ * 自モードのみ（同名レコードが他モードにあれば同一人物として数える）。
+ */
+export function membershipModesOf(
+  usersByMode: Record<ModeId, UserInfo[]>,
+  mode: ModeId,
+  target: UserInfo,
+): ModeId[] {
+  const key = sharedKeyOf(mode, target);
+  return ALL_MODES.filter((m) => {
+    const rec = findPersonRecord(m, usersByMode[m] ?? [], key, target.name);
+    return rec !== undefined && !rec.excluded;
+  });
 }

@@ -363,7 +363,7 @@ export function ListItemText(
 export function ToggleButton(
   props: {
     checked?: boolean; disabled?: boolean; label: React.ReactNode;
-    onChange?: (checked: boolean) => void;
+    onChange?: (checked: boolean) => void; className?: string;
   },
 ) {
   const on = !!props.checked;
@@ -371,7 +371,7 @@ export function ToggleButton(
     <button
       type="button"
       aria-pressed={on}
-      className={on ? 'tbtn ttoggle-btn tbtn-selected' : 'tbtn ttoggle-btn'}
+      className={[on ? 'tbtn ttoggle-btn tbtn-selected' : 'tbtn ttoggle-btn', props.className ?? ''].join(' ')}
       disabled={props.disabled}
       onClick={() => props.onChange?.(!on)}
     >
@@ -511,9 +511,21 @@ export function MenuItem(props: { value: string; children?: React.ReactNode }) {
   return <>{props.children}</>;
 }
 
+// Select置換の選択画面が開いている間は、ブラウザの戻るを
+// 「選択画面を閉じて入力画面へ戻る」として消費する。
+// 入力画面（FullScreen）側はこのフラグを見て、同じpopstateで
+// 入力画面ごと閉じてしまわないようにする。
+let openSelectScreens = 0;
+export function isSelectScreenOpen(): boolean {
+  return openSelectScreens > 0;
+}
+let selectScreenSeq = 0;
+
 /** 選択はドロップダウンではなく全画面の選択画面で行う（TIMS方式）。
  * シェル内（上部帯と下部黒帯の間）に画面コード＋平体タイトル付きで出し、
- * 選択肢はexeの選択画面同様ベベルボタンの格子、選択中は黄色地凹み。 */
+ * 選択肢はexeの選択画面同様ベベルボタンの格子、選択中は黄色地凹み。
+ * 開くときに履歴へ1段積み、ブラウザの戻る／戻るボタン／設定のいずれでも
+ * 元の入力画面へ戻る（履歴管理はFullScreenと同じ消費済み印方式）。 */
 export function Select(
   props: {
     label?: string; value: string; disabled?: boolean; code?: string;
@@ -530,6 +542,39 @@ export function Select(
       React.isValidElement(c))
     .map((c) => ({ value: c.props.value, label: c.props.children }));
   const current = items.find((i) => i.value === props.value);
+  const pager = usePager(items.length, (w) => (w >= 600 ? 72 : 62), {
+    gap: 8,
+    columns: (w) => (w >= 600 ? 2 : 1),
+    reservedHeight: 24,
+  });
+  const selectIdRef = useRef(0);
+  // ボタンで閉じる場合は履歴を戻さず、自分のエントリに消費済みの印を付ける
+  const closeSelect = () => {
+    const s = window.history.state as { timsId?: number } | null;
+    if (s?.timsId === selectIdRef.current) {
+      window.history.replaceState({ timsConsumed: true }, '');
+    }
+    setOpen(false);
+  };
+  useEffect(() => {
+    if (!open) return;
+    openSelectScreens += 1;
+    // FullScreen側のtimsIdと衝突しないよう負のIDを使う
+    selectIdRef.current = -(++selectScreenSeq);
+    window.history.pushState(
+      { timsScreen: 'SELECT', timsId: selectIdRef.current },
+      '',
+    );
+    const onPop = () => {
+      // ブラウザの戻る = 選択画面だけ閉じて入力画面へ戻る
+      setOpen(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      openSelectScreens -= 1;
+    };
+  }, [open ]);
   if (open) {
     return (
       <div className="tselect-screen" role="dialog" aria-label={props.label}>
@@ -537,9 +582,9 @@ export function Select(
           <span className="tselect-code">{props.code ?? 'C07AA'}</span>
           <span className="ttitle">{props.label ?? '選択'}</span>
         </div>
-        <div className="tselect-screen-body">
+        <div className="tselect-screen-body" ref={pager.ref}>
           <div className="tselect-grid">
-            {items.map((i) => {
+            {items.slice(pager.start, pager.end).map((i) => {
               const selected = i.value === (pending ?? props.value);
               return (
                 <button
@@ -559,10 +604,12 @@ export function Select(
           <button
             type="button"
             className={press.pressed && pressKey === 'back' ? 'tbtn tbtn-pressed' : 'tbtn'}
-            onClick={() => { setPressKey('back'); press.run(() => setOpen(false)); }}
+            onClick={() => { setPressKey('back'); press.run(closeSelect); }}
           >
             戻る
           </button>
+          <PageNav pager={pager} />
+          <span style={{ flex: 1 }} />
           <button
             type="button"
             className={[
@@ -574,7 +621,7 @@ export function Select(
             onClick={() => {
               setPressKey('set');
               press.run(() => {
-                setOpen(false);
+                closeSelect();
                 if (pending !== null) props.onChange?.({ target: { value: pending } });
               });
             }}
@@ -696,3 +743,114 @@ export const VolumeUpIcon = (p: { sx?: Sx }) => <Glyph text="音ON" sx={p.sx} />
 export const VolumeOffIcon = (p: { sx?: Sx }) => <Glyph text="音OFF" sx={p.sx} />;
 export const DeleteIcon = (p: { sx?: Sx }) => <Glyph text="削除" sx={p.sx} />;
 export const DownloadIcon = (p: { sx?: Sx }) => <Glyph text="↓" sx={p.sx} />;
+
+/**
+ * ページング（exe MainPanel の previousButton/nextButton 105x46 が
+ * 操作段右側 (460,389)/(565,389) に並ぶ方式）。
+ * 一覧はスクロールさせず、表示域の縦幅から1ページの行数を決めて
+ * 「前画面/次画面」で送る。ページ表示は n/m。
+ */
+export interface Pager {
+  ref: React.RefObject<HTMLDivElement | null>;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  start: number;
+  end: number;
+  width: number;
+  height: number;
+  prev: () => void;
+  next: () => void;
+  setPage: (p: number) => void;
+}
+
+export function usePager(
+  count: number,
+  rowHeight: number | ((width: number) => number),
+  opts?: {
+    gap?: number;
+    /** 列数。表示域の横幅から決める場合は関数 */
+    columns?: number | ((width: number) => number);
+    /** 見出し行など、行以外で消費する縦幅 */
+    reservedHeight?: number;
+  },
+): Pager {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [page, setPageState] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setSize((s) =>
+        Math.abs(s.width - r.width) < 1 && Math.abs(s.height - r.height) < 1
+          ? s
+          : { width: r.width, height: r.height },
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const gap = opts?.gap ?? 0;
+  const columns =
+    typeof opts?.columns === 'function'
+      ? Math.max(1, opts.columns(size.width))
+      : Math.max(1, opts?.columns ?? 1);
+  const usable = Math.max(0, size.height - (opts?.reservedHeight ?? 0));
+  const rh = typeof rowHeight === 'function' ? rowHeight(size.width) : rowHeight;
+  // 初回測定前は画面高から概算（測定後に即補正される）
+  const rows =
+    size.height > 0
+      ? Math.max(1, Math.floor((usable + gap) / (rh + gap)))
+      : Math.max(1, Math.floor((window.innerHeight * 0.45) / (rh + gap)));
+  const pageSize = rows * columns;
+  const pageCount = Math.max(1, Math.ceil(count / pageSize));
+  const clamped = Math.min(page, pageCount - 1);
+  useEffect(() => {
+    if (page !== clamped) setPageState(clamped);
+  }, [page, clamped]);
+  return {
+    ref,
+    page: clamped,
+    pageCount,
+    pageSize,
+    start: clamped * pageSize,
+    end: Math.min(count, (clamped + 1) * pageSize),
+    width: size.width,
+    height: size.height,
+    prev: () => setPageState((p) => Math.max(0, p - 1)),
+    next: () => setPageState((p) => Math.min(pageCount - 1, p + 1)),
+    setPage: (p: number) => setPageState(Math.min(Math.max(0, p), pageCount - 1)),
+  };
+}
+
+/** 前画面/次画面ボタン＋ページ表示（操作段に置く。端では無効=通常面のまま） */
+export function PageNav(props: { pager: Pager }) {
+  const { pager } = props;
+  return (
+    <span className="tpage-nav">
+      <span className="tpage-indicator" aria-label={`${pager.pageCount}ページ中${pager.page + 1}ページ`}>
+        {pager.page + 1}/{pager.pageCount}
+      </span>
+      <button
+        type="button"
+        className="tbtn tpage-btn"
+        disabled={pager.page <= 0}
+        onClick={pager.prev}
+      >
+        前画面
+      </button>
+      <button
+        type="button"
+        className="tbtn tpage-btn"
+        disabled={pager.page >= pager.pageCount - 1}
+        onClick={pager.next}
+      >
+        次画面
+      </button>
+    </span>
+  );
+}

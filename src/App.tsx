@@ -4,7 +4,7 @@ import {
   CardContent, CircularProgress, Divider, EditIcon, FormControl,
   Grid, IconButton, InputLabel, List, ListItem, ListItemText, ToggleButton,
   DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
-  Select, Stack, TextField,
+  PageNav, Select, Stack, TextField, isSelectScreenOpen, usePager,
   Tooltip, Typography, VolumeOffIcon, VolumeUpIcon,
 } from './ui';
 import './tims.css';
@@ -38,17 +38,20 @@ import {
   isDemo,
   newId,
   pendingCount,
-  renameUser as renameUserInStore,
+  saveUserWithModes,
   resetDemo,
   subscribeStore,
   writeEntry,
   writeEvent,
   writeItem,
   writeTransferPair,
-  writeUser,
 } from './lib/store';
-import { collectUserNames, unionNames, validateUserName } from './lib/users';
-import { OperationScreen } from './operation';
+import { collectUserNames, membershipModesOf, unionNames, validateUserName } from './lib/users';
+import {
+  UserManageOrigin,
+  resolveUserEditSelection,
+  resolveUserManageClose,
+} from './lib/nav';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const SOUND_KEY = 'comiket-register-sound-v1';
@@ -103,7 +106,6 @@ const SCREEN_CODES = {
   cash: 'C08AA',     // レジ金
   history: 'S00AA',  // 履歴
   summary: 'D01AA',  // 集計・精算
-  operation: 'D01AB', // 運転情報（exe D01ABそのまま。makuモードのみ）
 } as const;
 // タイトルは TIMS 固有文言ではなくレジアプリの用語にする（画面コードのみ残す）
 const SCREEN_TITLES = {
@@ -116,7 +118,6 @@ const SCREEN_TITLES = {
   cash: 'レジ金',
   history: '履歴',
   summary: '集計・精算',
-  operation: '運転情報',
 } as const;
 
 // ---- TIMS 風ビープ音（WebAudio 生成、素材なし） ----
@@ -201,6 +202,9 @@ function FullScreen(props: {
     window.history.pushState(entry, '');
     const onPop = () => {
       if (stateRef.current.closed) return;
+      // Select置換の選択画面が開いている間の戻るは、選択画面だけを閉じて
+      // この入力画面へ戻るためのもの。ここでは閉じない
+      if (isSelectScreenOpen()) return;
       if (stateRef.current.confirmDiscard) {
         // 破棄確認中の戻る = 入力画面へ戻る
         setConfirmDiscard(false);
@@ -382,6 +386,8 @@ function CountsEditor(props: {
   onChange: (c: Counts) => void;
   maxCounts?: Counts;
   label?: string;
+  /** 表示する金種を絞る（お釣り手動指定で在庫のある金種だけ出す等） */
+  denominations?: number[];
 }) {
   const value = normalizeCounts(props.value);
   const setCount = (denom: number, n: number) => {
@@ -405,7 +411,7 @@ function CountsEditor(props: {
             </tr>
           </thead>
           <tbody>
-            {DENOMINATIONS.map((d) => {
+            {(props.denominations ?? DENOMINATIONS).map((d) => {
               const count = value[String(d)] || 0;
               const max = hasMax ? props.maxCounts![String(d)] || 0 : undefined;
               const over = max !== undefined && count > max;
@@ -492,18 +498,29 @@ function UserSelect(props: {
   );
 }
 
+const MODE_SHORT: Record<ModeId, string> = {
+  maku: 'まく',
+  yakiri: '統括部',
+  'yakiri-kansai': '関西支部',
+};
+
 function UserNameScreen(props: {
   title: string;
   initialName: string;
   existingNames: string[];
   excludeName?: string;
+  /** 現在の所属モード（追加時は現在モードのみ） */
+  initialModes: ModeId[];
   onClose: () => void;
-  onSave: (name: string) => Promise<void>;
+  onSave: (name: string, modes: ModeId[]) => Promise<void>;
 }) {
   const [name, setName] = useState(props.initialName);
+  const [modes, setModes] = useState<ModeId[]>(props.initialModes);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const valid = validateUserName(name, props.existingNames, props.excludeName).ok;
+  const valid =
+    validateUserName(name, props.existingNames, props.excludeName).ok &&
+    modes.length >= 1;
   const save = async () => {
     const v = validateUserName(name, props.existingNames, props.excludeName);
     if (!v.ok) {
@@ -512,7 +529,7 @@ function UserNameScreen(props: {
     }
     setSaving(true);
     try {
-      await props.onSave(v.name);
+      await props.onSave(v.name, modes);
       props.onClose();
     } catch {
       setError('保存に失敗しました。もう一度お試しください');
@@ -532,9 +549,34 @@ function UserNameScreen(props: {
             autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
           />
+          <Box>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+              所属モード（複数選択可・最低1つ）
+            </Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {ALL_MODES.map((m) => (
+                <ToggleButton
+                  key={m}
+                  checked={modes.includes(m)}
+                  label={MODE_SHORT[m]}
+                  onChange={(on) =>
+                    setModes((prev) =>
+                      on ? [...prev, m] : prev.filter((x) => x !== m),
+                    )
+                  }
+                />
+              ))}
+            </Stack>
+            {modes.length === 0 && (
+              <Typography variant="body2" sx={{ color: TIMS.red, mt: 0.5 }}>
+                所属モードを1つ以上選択してください
+              </Typography>
+            )}
+          </Box>
           {props.excludeName && (
             <Alert severity="info">
               名前を変更すると、過去の頒布物・台帳内の「{props.excludeName}」の記録も新しい名前に書き換わります。
+              所属から外したモードでも、過去の記録と集計は残ります。
             </Alert>
           )}
         </Stack>
@@ -550,12 +592,15 @@ function UserNameScreen(props: {
 }
 
 function UserManageScreen(props: {
+  mode: ModeId;
   users: UserInfo[];
+  usersByMode: Record<ModeId, UserInfo[]>;
   existingNames: string[];
   onClose: () => void;
-  onAdd: (name: string) => Promise<void>;
-  onRename: (user: UserInfo, name: string) => Promise<void>;
+  onAdd: (name: string, modes: ModeId[]) => Promise<void>;
+  onRename: (user: UserInfo, name: string, modes: ModeId[]) => Promise<void>;
 }) {
+  const pager = usePager(props.users.length, 52, { reservedHeight: 25 });
   const [editing, setEditing] = useState<UserInfo | 'new' | null>(null);
   const existingNames = props.existingNames;
   if (editing) {
@@ -565,20 +610,27 @@ function UserManageScreen(props: {
         initialName={editing === 'new' ? '' : editing.name}
         existingNames={existingNames}
         excludeName={editing === 'new' ? undefined : editing.name}
+        initialModes={
+          editing === 'new'
+            ? [props.mode]
+            : membershipModesOf(props.usersByMode, props.mode, editing)
+        }
         onClose={() => setEditing(null)}
-        onSave={(name) =>
-          editing === 'new' ? props.onAdd(name) : props.onRename(editing, name)
+        onSave={(name, modes) =>
+          editing === 'new'
+            ? props.onAdd(name, modes)
+            : props.onRename(editing, name, modes)
         }
       />
     );
   }
   return (
       <FullScreen code="C07AD" title="ユーザー管理" onClose={props.onClose}>
-        <ScreenBody>
-          <div className="ttable-wrap">
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 1, gap: 1 }}>
+          <div className="ttable-wrap tpaged-list" ref={pager.ref}>
           <div className="tlist-head"><span style={{ flex: 1 }}>ユーザー</span><span>操作</span></div>
-          <List>
-            {props.users.map((u) => (
+          <List className="trows-52">
+            {props.users.slice(pager.start, pager.end).map((u) => (
               <ListItem
                 key={u.id}
                 divider
@@ -594,14 +646,16 @@ function UserManageScreen(props: {
           </List>
           </div>
           <Typography variant="body2" color="text.secondary">
-            台帳の参照を守るため、ユーザーの削除はできません。
+            台帳の参照を守るため、ユーザーの削除はできません。所属モードは編集画面で変更できます。
           </Typography>
-        </ScreenBody>
+        </Box>
         <ScreenActions>
+          <PageNav pager={pager} />
+          <Box sx={{ flex: 1 }} />
+          <Button onClick={props.onClose}>戻る</Button>
           <Button startIcon={<PersonAddIcon />} onClick={() => setEditing('new')}>
             ユーザー追加
           </Button>
-          <Button onClick={props.onClose}>閉じる</Button>
         </ScreenActions>
       </FullScreen>
   );
@@ -663,7 +717,7 @@ function CheckoutScreen(props: {
   onConfirm: (sale: LedgerEntry, adjust: LedgerEntry | null, result: ChangeResult) => void;
 }) {
   const [received, setReceived] = useState<Counts>(emptyCounts());
-  // 受け取った額は金額入力のみ（受取金種は標準構成で記録する。手動指定なし）
+  // 受け取った金種を枚数で入力し、その実際の枚数をそのまま記録する
   // お釣りをちょうど作れない場合のみ、確定前に実際に渡す金種を指定する逃げ道
   const [manualChange, setManualChange] = useState(false);
   const [manualChangeCounts, setManualChangeCounts] = useState<Counts>(emptyCounts());
@@ -686,18 +740,11 @@ function CheckoutScreen(props: {
     !overCounts &&
     (suggestion !== null || manualChange);
 
-  const setReceivedAmount = (counts: Counts) => {
+  const setReceivedCounts = (counts: Counts) => {
     setReceived(counts);
+    // 受取金種が変わると渡せる金種も変わるため、手動指定はやり直しにする
     setManualChange(false);
-  };
-  const setQuick = (kind: 'exact' | number) => {
-    if (kind === 'exact') {
-      const unlimited: Counts = {};
-      for (const d of DENOMINATIONS) unlimited[String(d)] = 999;
-      setReceivedAmount(makeChange(props.total, unlimited) ?? emptyCounts());
-    } else {
-      setReceivedAmount({ ...emptyCounts(), [String(kind)]: 1 });
-    }
+    setManualChangeCounts(emptyCounts());
   };
 
   const confirm = () => {
@@ -737,89 +784,81 @@ function CheckoutScreen(props: {
   return (
     <FullScreen code="C01AA" title="会計" onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1} className="tform-stack">
-          <div className="ttable-wrap">
-            <table className="ttable">
-              <thead><tr><th>頒布物</th><th className="num col-price">単価</th><th className="num col-qty">数量</th><th className="num col-amount">金額</th></tr></thead>
-              <tbody>
-                {props.lines.map((l) => (
-                  <tr key={l.itemId}>
-                    <td>{l.name}</td>
-                    <td className="num">{yen(l.price)}</td>
-                    <td className="num">{l.qty}</td>
-                    <td className="num">{yen(l.price * l.qty)}</td>
-                  </tr>
-                ))}
-                <tr className="ttotal"><td>合計</td><td /><td /><td className="num">{yen(props.total)}</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Button size="small" variant="outlined" className="tbtn-immediate" onClick={() => setQuick('exact')}>ちょうど</Button>
-            {[1000, 5000, 10000].map((d) => (
-              <Button key={d} size="small" variant="outlined" className="tbtn-immediate" onClick={() => setQuick(d)}>
-                {d.toLocaleString()}円
-              </Button>
-            ))}
-            <Button size="small" className="tbtn-immediate" onClick={() => setReceivedAmount(emptyCounts())}>
-              クリア
-            </Button>
-          </Stack>
-          <AmountKeypad
-            label="受け取った額"
-            value={receivedTotal}
-            onChange={(v) => {
-              const unlimited: Counts = {};
-              for (const d of DENOMINATIONS) unlimited[String(d)] = 999;
-              setReceivedAmount(makeChange(v, unlimited) ?? emptyCounts());
-            }}
-          />
-          {receivedTotal < props.total && (
-            <Alert severity="warning">あと {yen(props.total - receivedTotal)} 足りません</Alert>
-          )}
-          {receivedTotal >= props.total && (
-            <>
+        <div className="tcheckout-layout">
+          <div className="tcheckout-detail">
+            <div className="ttable-wrap">
+              <table className="ttable">
+                <thead><tr><th>頒布物</th><th className="num col-price">単価</th><th className="num col-qty">数量</th><th className="num col-amount">金額</th></tr></thead>
+                <tbody>
+                  {props.lines.map((l) => (
+                    <tr key={l.itemId}>
+                      <td>{l.name}</td>
+                      <td className="num">{yen(l.price)}</td>
+                      <td className="num">{l.qty}</td>
+                      <td className="num">{yen(l.price * l.qty)}</td>
+                    </tr>
+                  ))}
+                  <tr className="ttotal"><td>合計</td><td /><td /><td className="num">{yen(props.total)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            {receivedTotal < props.total ? (
+              <Alert severity="warning">
+                受け取り合計 {yen(receivedTotal)} ／ あと {yen(props.total - receivedTotal)} 足りません
+              </Alert>
+            ) : (
               <Typography variant="h6">
-                お釣り {yen(changeDue)}
+                受け取り合計 {yen(receivedTotal)} ／ お釣り {yen(changeDue)}
                 {changeDue === 0 ? '（ちょうど）' : ''}
               </Typography>
-              {suggestion !== null && (
-                <Typography variant="body2" color="text.secondary">
-                  確定後にお渡しする金種を表示します。
-                </Typography>
-              )}
-              {suggestion === null && (
-                <>
-                  <Alert severity="error">
-                    レジ内の金種ではお釣りをちょうど作れません。実際に渡す金種を手動で指定してください（差額は調整として記録されます）。
-                  </Alert>
-                  <ToggleButton
-                    checked={manualChange}
-                    label="実際に渡す金種を手動で指定"
-                    onChange={(checked) => {
-                      setManualChange(checked);
-                      if (checked) setManualChangeCounts(emptyCounts());
-                    }}
-                  />
-                  {manualChange && (
+            )}
+            {receivedTotal >= props.total && suggestion !== null && (
+              <Typography variant="body2" color="text.secondary">
+                確定後にお渡しする金種を表示します。
+              </Typography>
+            )}
+            {receivedTotal >= props.total && suggestion === null && (
+              <>
+                <Alert severity="error">
+                  レジ内の金種ではお釣りをちょうど作れません。実際に渡す金種を手動で指定してください（差額は調整として記録されます）。
+                </Alert>
+                <ToggleButton
+                  checked={manualChange}
+                  label="実際に渡す金種を手動で指定"
+                  className={!manualChange ? 'tbtn-set-blink' : undefined}
+                  onChange={(checked) => {
+                    setManualChange(checked);
+                    if (checked) setManualChangeCounts(emptyCounts());
+                  }}
+                />
+                {manualChange && (
+                  <div className="tcheckout-manual">
                     <CountsEditor
                       label="実際に渡すお釣り"
                       value={manualChangeCounts}
                       onChange={setManualChangeCounts}
                       maxCounts={available}
+                      denominations={DENOMINATIONS.filter((d) => (available[String(d)] || 0) > 0)}
                     />
-                  )}
-                  {manualChange && diff !== 0 && (
-                    <Alert severity="info">
-                      本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
-                    </Alert>
-                  )}
-                  {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
-                </>
-              )}
-            </>
-          )}
-        </Stack>
+                  </div>
+                )}
+                {manualChange && diff !== 0 && (
+                  <Alert severity="info">
+                    本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
+                  </Alert>
+                )}
+                {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
+              </>
+            )}
+          </div>
+          <div className="tcheckout-received">
+            <CountsEditor
+              label="受け取った金種"
+              value={received}
+              onChange={setReceivedCounts}
+            />
+          </div>
+        </div>
       </ScreenBody>
       <ScreenActions>
         <Button onClick={props.onClose}>戻る</Button>
@@ -1483,7 +1522,7 @@ function EventScreen(props: {
 // ---------------- 本体 ----------------
 
 type SetupStep = 'mode' | 'user' | 'event' | null;
-type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary' | 'operation';
+type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary';
 
 export default function App() {
   useStoreTick();
@@ -1505,6 +1544,8 @@ export default function App() {
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
   // メニュー画面から選択画面へ入った場合、「戻る」でメニューへ戻る
   const [setupFromMenu, setSetupFromMenu] = useState(false);
+  // メニューの「イベント選択」から入った場合はイベント確定でメニューへ戻る
+  const [setupEventOnly, setSetupEventOnly] = useState(false);
   // 選択画面はタップで選択状態（淡黄色）になり、下部帯の「次へ」で確定する（exe挙動）
   const [pendingMode, setPendingMode] = useState<ModeId | null>(null);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
@@ -1530,6 +1571,9 @@ export default function App() {
   const [eventScreenOpen, setEventScreenOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
   const [userManageOpen, setUserManageOpen] = useState(false);
+  // ユーザー管理の戻り先は開いた画面で決める（下地の状態に暗黙依存しない）
+  const [userManageOrigin, setUserManageOrigin] =
+    useState<UserManageOrigin>('menu');
   const [userNameScreen, setUserNameScreen] = useState<{
     target: UserInfo | null;
     selectAfter: boolean;
@@ -1660,9 +1704,34 @@ export default function App() {
     [JSON.stringify(eventData.entries), users.join(',')],
   );
 
+  // 一覧ページング（exe前画面/次画面。スクロールさせず縦幅で1ページ行数を決める）
+  const setupUserPager = usePager(usersState.users.length + 1,
+    (w) => (w >= 900 ? 96 : 68), { columns: (w) => (w < 600 ? 2 : 3) });
+  const setupEventPager = usePager(
+    eventsState.events.filter((e) => !e.archived).length,
+    (w) => (w >= 900 ? 96 : 68),
+    { columns: (w) => (w < 600 ? 1 : w < 900 ? 2 : 3) },
+  );
+  const registerPager = usePager(
+    eventData.items.filter((i) => !i.archived).length,
+    (w) => (w >= 900 ? 126 : 112),
+    { gap: 8, columns: (w) => (w < 600 ? 2 : w < 900 ? 3 : Math.max(1, Math.floor((w + 10) / 240))) },
+  );
+  const itemsPager = usePager(
+    eventData.items.filter((i) => showArchived || !i.archived).length,
+    56, { reservedHeight: 25 },
+  );
+  const historyPager = usePager(eventData.entries.length, 56, { reservedHeight: 25 });
+  const cashPager = usePager(users.length, 52, { reservedHeight: 26 });
+  const cartPager = usePager(
+    Object.entries(cart).filter(([, q]) => q > 0).length, 44, { reservedHeight: 26 },
+  );
+  // 集計はセクション単位ページング（高さ測定用にダミーcountで使う）
+  const summaryPagerRaw = usePager(9999, 1);
+
   const effectiveStep: SetupStep =
     setupStep ??
-    (!mode ? 'mode' : !user ? 'user' : !eventId || (eventsState.loaded && !currentEvent) ? 'event' : null);
+    (!mode ? 'mode' : !eventId || (eventsState.loaded && !currentEvent) ? 'event' : !user ? 'user' : null);
 
   // 選択画面に入ったら保存済み選択を初期選択状態にする
   useEffect(() => {
@@ -1698,48 +1767,78 @@ export default function App() {
     setCart(next);
   };
 
-  const addUser = async (name: string, selectAfter: boolean) => {
+  const addUser = async (name: string, modes: ModeId[], selectAfter: boolean) => {
     if (!mode) return;
-    const now = Date.now();
-    const info: UserInfo = {
-      id: newId(),
-      name,
-      sortOrder: usersState.users.reduce((m, u) => Math.max(m, u.sortOrder), -1) + 1,
-      createdAt: now,
-      updatedAt: now,
-      updatedBy: user ?? name,
-    };
-    writeUser(mode, info);
+    await saveUserWithModes({
+      mode, target: null, name, modes, actor: user ?? name,
+    });
     setNotice(`ユーザー「${name}」を追加しました`);
-    if (selectAfter) {
+    if (selectAfter && modes.includes(mode)) {
       setPendingUser(name);
       setSetupStep('user');
     }
   };
 
-  const renameUser = async (target: UserInfo, newName: string) => {
-    if (!mode) return;
+  // 戻り値: 自分を現在モードから除外したか（呼び出し側は管理画面も閉じて
+  // ユーザー選択へ戻す）
+  const editUser = async (
+    target: UserInfo,
+    newName: string,
+    modes: ModeId[],
+  ): Promise<boolean> => {
+    if (!mode) return false;
     const actor = user === target.name ? newName : user ?? newName;
-    const { rewritten } = await renameUserInStore(mode, target, newName, actor);
-    if (user === target.name) {
-      setSelection({ mode, user: newName, eventId });
+    await saveUserWithModes({ mode, target, name: newName, modes, actor });
+    const resolved = resolveUserEditSelection({
+      targetName: target.name,
+      newName,
+      staysInMode: modes.includes(mode),
+      currentUser: user,
+      pendingUser,
+    });
+    setPendingUser(resolved.pendingUser);
+    if (resolved.currentUser !== user) {
+      setSelection({ mode, user: resolved.currentUser, eventId });
     }
-    if (pendingUser === target.name) setPendingUser(newName);
-    setNotice(
-      `「${target.name}」を「${newName}」に変更しました（関連記録${rewritten}件を更新）`,
-    );
+    if (resolved.selfExcluded) {
+      // 現在モードから自分を除外: ユーザー未選択に戻して選択画面へ
+      setSetupFromMenu(true);
+      setSetupStep('user');
+      setNotice('現在のモードから除外したため、ユーザーを選び直してください');
+      return true;
+    }
+    setNotice(`ユーザー「${newName}」を保存しました`);
+    return false;
+  };
+
+  const openUserManage = (origin: UserManageOrigin) => {
+    setUserManageOrigin(origin);
+    setUserManageOpen(true);
+  };
+  // 戻る・ブラウザ戻るのどちらでも、開いた画面（メニュー／ユーザー選択）へ戻す。
+  // 編集中に自分を除外して未選択になった場合だけユーザー選択へ戻す
+  const closeUserManage = () => {
+    setUserManageOpen(false);
+    const target = resolveUserManageClose(userManageOrigin, user !== null);
+    if (target.tab) setTab(target.tab);
+    setSetupStep(target.setupStep);
+    if (target.tab === 'menu') {
+      setSetupFromMenu(false);
+      setSetupEventOnly(false);
+    }
   };
 
   const createEvent = (name: string, date: string, copyFromId: string | null) => {
-    if (!mode || !user) return;
+    if (!mode) return;
+    const creator = user ?? pendingUser ?? '初期選択';
     const ev: EventInfo = {
-      id: newId(), name, date, createdAt: Date.now(), createdBy: user,
+      id: newId(), name, date, createdAt: Date.now(), createdBy: creator,
     };
     writeEvent(mode, ev);
     if (copyFromId && !usesSharedCatalog(mode)) {
       for (const item of getItemsOf(copyFromId, mode).filter((i) => !i.archived)) {
         writeItem(ev.id, {
-          ...item, id: newId(), updatedAt: Date.now(), updatedBy: user,
+          ...item, id: newId(), updatedAt: Date.now(), updatedBy: creator,
         }, mode);
       }
     }
@@ -1768,10 +1867,18 @@ export default function App() {
   }, [JSON.stringify(agg.drawer), JSON.stringify(agg.users), users.join(',')]);
 
   const progress = settlementProgress(agg);
+  // エラー風表示（exe案内データ未設定エラー様式: 赤帯・白文字）
+  const noItems = eventData.loaded && eventData.items.filter((i) => !i.archived).length === 0;
+  const smallCash = [500, 100, 50, 10, 5, 1].reduce(
+    (sum, d) => sum + d * Math.max(0, agg.drawer[String(d)] || 0), 0);
+  // 底をつきそう: 総額3,000円未満、または釣り銭用小額金種（500円以下）合計1,000円未満。
+  // 精算完了後（レジ金0・配分0）は出さない。
+  const lowCash = eventData.loaded && !progress.complete &&
+    (agg.drawerTotal < 3000 || smallCash < 1000);
 
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
-    <Box className="tscroll-area" sx={{ width: '100%', px: { xs: 1, md: 2 }, py: 1 }}>
+    <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', width: '100%', px: { xs: 1, md: 2 }, py: 1 }}>
       {isDemo && <Alert severity="warning" sx={{ mb: 1 }}>デモモード</Alert>}
       {effectiveStep === 'mode' && (
         <>
@@ -1795,8 +1902,9 @@ export default function App() {
       )}
       {effectiveStep === 'user' && mode && (
         <>
+          <Box ref={setupUserPager.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Grid container spacing={1}>
-            {usersState.users.map((u) => {
+            {usersState.users.slice(setupUserPager.start, setupUserPager.end).map((u) => {
               const selected = u.name === pendingUser;
               return (
                 <Grid key={u.id} size={{ xs: 6, sm: 4 }}>
@@ -1823,6 +1931,7 @@ export default function App() {
                 </Grid>
               );
             })}
+            {setupUserPager.end > usersState.users.length && (
             <Grid size={{ xs: 6, sm: 4 }}>
               <Button
                 className="tchoice-btn tbtn-immediate"
@@ -1831,18 +1940,17 @@ export default function App() {
                 ＋ ユーザー追加
               </Button>
             </Grid>
+            )}
           </Grid>
+          </Box>
           {!usersState.loaded && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
               読み込み中…
             </Typography>
           )}
-          <Box className="tfunction-row" sx={{ mt: 1.5 }}>
-            <Button onClick={() => setUserManageOpen(true)}>ユーザー管理</Button>
-          </Box>
         </>
       )}
-      {effectiveStep === 'event' && mode && user && (
+      {effectiveStep === 'event' && mode && (
         <>
           {!eventsState.loaded && eventsState.events.length === 0 ? (
             <Stack alignItems="center" sx={{ py: 2 }}>
@@ -1853,8 +1961,10 @@ export default function App() {
             </Stack>
           ) : (
             <>
+              <Box ref={setupEventPager.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
               <Grid container spacing={1}>
-                {eventsState.events.filter((e) => !e.archived).map((ev) => {
+                {eventsState.events.filter((e) => !e.archived)
+                  .slice(setupEventPager.start, setupEventPager.end).map((ev) => {
                   const selected = ev.id === pendingEvent;
                   return (
                     <Grid key={ev.id} size={{ xs: 12, sm: 6, md: 4 }}>
@@ -1870,19 +1980,10 @@ export default function App() {
                   );
                 })}
               </Grid>
+              </Box>
               {eventsState.events.length === 0 && (
                 <Alert severity="info" sx={{ mt: 1 }}>イベントがありません</Alert>
               )}
-              <Box className="tfunction-row" sx={{ mt: 1.5 }}>
-                <Button
-                  variant="contained"
-                  className={eventsState.events.filter((e) => !e.archived).length === 0 ? 'tbtn-set-blink' : undefined}
-                  startIcon={<AddIcon />}
-                  onClick={() => setEventScreenOpen(true)}
-                >
-                  イベントを作成
-                </Button>
-              </Box>
             </>
           )}
         </>
@@ -1909,13 +2010,13 @@ export default function App() {
         </>
       ) : (
         <>
-          <div className="ttable-wrap">
+          <div className="ttable-wrap" ref={cartPager.ref} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
             <table className="ttable tcart-table">
               <thead>
                 <tr><th>頒布物</th><th className="ctr col-count-ctrl">数量</th><th className="num col-amount">金額</th></tr>
               </thead>
               <tbody>
-                {cartLines.map((l) => (
+                {cartLines.slice(cartPager.start, cartPager.end).map((l) => (
                   <tr key={l.itemId}>
                     <td>
                       <span className="tcart-name">{l.name}</span>
@@ -1950,6 +2051,7 @@ export default function App() {
             </table>
           </div>
           <Box className="tcart-actions">
+            <PageNav pager={cartPager} />
             <Button color="inherit" className="tbtn-immediate" onClick={() => setCart({})}>カートを空にする</Button>
             <Button variant="contained" className={cartCount > 0 ? 'tbtn-set-blink' : undefined} disabled={cartCount === 0} onClick={() => setCheckoutOpen(true)}>
               会計へ
@@ -1966,18 +2068,23 @@ export default function App() {
         setSelection({ mode: pendingMode, user: null, eventId: null });
         setCart({});
       }
-      setSetupStep('user');
-    } else if (effectiveStep === 'user' && mode && pendingUser) {
-      if (pendingUser !== user) {
-        setSelection({ mode, user: pendingUser, eventId: selection.eventId });
-      }
       setSetupStep('event');
-    } else if (effectiveStep === 'event' && mode && user && pendingEvent) {
+    } else if (effectiveStep === 'event' && mode && pendingEvent) {
       if (pendingEvent !== eventId) setCart({});
-      setSelection({ mode, user, eventId: pendingEvent });
+      setSelection({ mode, user: selection.user, eventId: pendingEvent });
+      if (setupEventOnly && selection.user) {
+        setSetupStep(null);
+        setSetupFromMenu(false);
+        setSetupEventOnly(false);
+        setTab('menu');
+      } else {
+        setSetupStep('user');
+      }
+    } else if (effectiveStep === 'user' && mode && pendingUser) {
+      setSelection({ mode, user: pendingUser, eventId: selection.eventId });
       setSetupStep(null);
       setSetupFromMenu(false);
-      // exe動線: 初期選択→メニュー画面。セットアップ完了後は機能一覧へ
+      // exe動線: 初期選択→イベント選択→ユーザー選択→メニュー画面
       setTab('menu');
     }
   };
@@ -1988,13 +2095,14 @@ export default function App() {
   const setupComplete = Boolean(mode && user && currentEvent);
   const setupBack = () => {
     // メニュー画面から入った選択画面は「戻る」でメニューへ帰る
-    if (setupFromMenu && setupComplete && (effectiveStep === 'mode' || effectiveStep === 'event')) {
+    if (setupFromMenu && setupComplete && (effectiveStep === 'mode' || effectiveStep === 'event' || effectiveStep === 'user')) {
       setSetupStep(null);
       setSetupFromMenu(false);
+      setSetupEventOnly(false);
       setTab('menu');
     }
-    else if (effectiveStep === 'user') setSetupStep('mode');
-    else if (effectiveStep === 'event') setSetupStep('user');
+    else if (effectiveStep === 'event') setSetupStep('mode');
+    else if (effectiveStep === 'user') setSetupStep('event');
     else if (effectiveStep === 'mode' && setupComplete) { setSetupStep(null); setTab('menu'); }
   };
   const setupBackDisabled =
@@ -2004,19 +2112,29 @@ export default function App() {
   const renderOperationRow = () =>
     effectiveStep ? (
       <Box component="nav" aria-label="操作" className="toperation-row">
-        <Box sx={{ flex: 1 }} />
-        <Button
-          onClick={() => blinkThen(setupBack)}
-          disabled={setupBackDisabled}
-          sx={{ minHeight: 56, minWidth: 105 }}
-        >
+        <Button onClick={() => blinkThen(setupBack)} disabled={setupBackDisabled}>
           戻る
         </Button>
+        {effectiveStep === 'user' && <PageNav pager={setupUserPager} />}
+        {effectiveStep === 'event' && <PageNav pager={setupEventPager} />}
+        <Box sx={{ flex: 1 }} />
+        {effectiveStep === 'user' && (
+          <Button onClick={() => openUserManage('user')}>ユーザー管理</Button>
+        )}
+        {effectiveStep === 'event' && (
+          <Button
+            variant="contained"
+            className={eventsState.events.filter((e) => !e.archived).length === 0 ? 'tbtn-set-blink' : undefined}
+            startIcon={<AddIcon />}
+            onClick={() => setEventScreenOpen(true)}
+          >
+            イベントを作成
+          </Button>
+        )}
         <Button
           className={setupNextDisabled ? undefined : 'tbtn-set-blink'}
           onClick={() => blinkThen(confirmSetup)}
           disabled={setupNextDisabled}
-          sx={{ minHeight: 56, minWidth: 105 }}
         >
           次へ
         </Button>
@@ -2025,7 +2143,14 @@ export default function App() {
 
   // 最下部黒帯（exe BottomPanel 800x101: 左ボタン90x65、中央表示域286x20×3行、
   // 右に音量・明るさ36x72）。ここはボタン2個＋エラー表示＋音/明るさのみ。
-  const noticeIsError = /足りません|できません|エラー/.test(notice);
+  const stateError = !notice && setupComplete
+    ? noItems
+      ? '頒布物未登録　頒布物画面から登録してください'
+      : lowCash
+        ? 'レジ金不足　予備金を投入してください'
+        : ''
+    : '';
+  const noticeIsError = /足りません|できません|エラー/.test(notice) || Boolean(stateError);
   const syncText = isDemo
     ? 'デモモード'
     : pending > 0
@@ -2064,7 +2189,7 @@ export default function App() {
       </Button>
       <Box className="tmsg-area" role="status" aria-live="polite">
         <Box className={noticeIsError ? 'tmsg-row tmsg-row-error' : 'tmsg-row'}>
-          {notice}
+          {notice || stateError}
         </Box>
         <Box
           className={
@@ -2109,6 +2234,38 @@ export default function App() {
     </Box>
   );
 
+
+  // 集計・精算のセクション単位ページング（ユーザー別/頒布物別/精算カード/他モード）
+  const summaryItemRows = Object.values(agg.items);
+  const summaryTableRows = Math.max(2, Math.floor((summaryPagerRaw.height - 150) / 26));
+  const summaryCardCols = summaryPagerRaw.width >= 600 ? 2 : 1;
+  const summaryCardsPerPage =
+    Math.max(1, Math.floor((summaryPagerRaw.height - 200) / 205)) * summaryCardCols;
+  type SummaryPage =
+    | { kind: 'users' | 'items' | 'cards'; start: number; end: number }
+    | { kind: 'other'; modeIdx: number };
+  const summaryPages: SummaryPage[] = [];
+  for (let s = 0; s < Math.max(1, users.length); s += summaryTableRows) {
+    summaryPages.push({ kind: 'users', start: s, end: Math.min(users.length, s + summaryTableRows) });
+  }
+  for (let s = 0; s < Math.max(1, summaryItemRows.length); s += summaryTableRows) {
+    summaryPages.push({ kind: 'items', start: s, end: Math.min(summaryItemRows.length, s + summaryTableRows) });
+  }
+  for (let s = 0; s < Math.max(1, users.length); s += summaryCardsPerPage) {
+    summaryPages.push({ kind: 'cards', start: s, end: Math.min(users.length, s + summaryCardsPerPage) });
+  }
+  otherModeAggregates.forEach((_, i) => summaryPages.push({ kind: 'other', modeIdx: i }));
+  const summaryPageIdx = Math.min(summaryPagerRaw.page, summaryPages.length - 1);
+  const summaryPage = summaryPages[summaryPageIdx];
+  const summaryPager = {
+    ...summaryPagerRaw,
+    page: summaryPageIdx,
+    pageCount: summaryPages.length,
+    prev: () => summaryPagerRaw.setPage(Math.max(0, summaryPageIdx - 1)),
+    next: () => summaryPagerRaw.setPage(Math.min(summaryPages.length - 1, summaryPageIdx + 1)),
+  };
+
+
   const renderMain = () => (
     <Box sx={{ height: '100%', minHeight: 0 }}>
       <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 1180, mx: 'auto', px: 1, py: 1 }}>
@@ -2134,14 +2291,10 @@ export default function App() {
               { label: 'レジ金', onClick: () => setTab('cash') },
               { label: '履歴', onClick: () => setTab('history') },
               { label: '集計・精算', onClick: () => setTab('summary') },
-              // 運転情報はまくモードのみ（TrainLCDController v2 追跡表示）
-              ...(mode === 'maku'
-                ? [{ label: '運転情報', onClick: () => setTab('operation') }]
-                : []),
-              { label: 'ユーザー管理', onClick: () => setUserManageOpen(true) },
+              { label: 'ユーザー管理', onClick: () => openUserManage('menu') },
               {
                 label: 'イベント選択',
-                onClick: () => { setSetupFromMenu(true); setSetupStep('event'); },
+                onClick: () => { setSetupFromMenu(true); setSetupEventOnly(true); setSetupStep('event'); },
               },
             ] as { label: string; onClick: () => void }[]).map((item) => (
               <Grid key={item.label} size={{ xs: 6, md: 4 }}>
@@ -2158,15 +2311,20 @@ export default function App() {
         )}
 
         {tab === 'register' && (
+          <>
+          {lowCash && (
+            <Alert severity="error" sx={{ mb: 1, flexShrink: 0 }}>レジ金不足　予備金を投入してください</Alert>
+          )}
           <Box className="tregister-layout">
-            <Box className="tregister-items">
+            <Box className="tregister-items" sx={{ display: 'flex', flexDirection: 'column' }}>
+              <Box ref={registerPager.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
               {visibleItems.filter((i) => !i.archived).length === 0 ? (
-                <Alert severity="info">
-                  頒布物が登録されていません。メニューの「頒布物」から登録してください。
+                <Alert severity="error">
+                  頒布物未登録　頒布物画面から登録してください
                 </Alert>
               ) : (
                 <Box className="titem-grid">
-                  {visibleItems.filter((i) => !i.archived).map((item) => {
+                  {visibleItems.filter((i) => !i.archived).slice(registerPager.start, registerPager.end).map((item) => {
                     const remaining = remainingStock(item, agg);
                     const soldOut = remaining !== null && remaining <= 0;
                     const inCart = cart[item.id] ?? 0;
@@ -2189,33 +2347,26 @@ export default function App() {
                   })}
                 </Box>
               )}
+              </Box>
+              <Box className="toperation-row">
+                <PageNav pager={registerPager} />
+              </Box>
             </Box>
             {cartPanel}
           </Box>
+          </>
         )}
 
         {tab === 'items' && (
           <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
-            {isYakiri && (
-              <Alert severity="info">
-                頒布物一覧は統括部と関西支部で共通です（どちらで登録・編集・アーカイブしても
-                他方に即反映）。在庫数の定義も共通で、残数はこのイベントの売上から
-                別々に計算されます。
-              </Alert>
-            )}
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Button variant="contained" className={visibleItems.length === 0 ? 'tbtn-set-blink' : undefined} startIcon={<AddIcon />} onClick={() => setItemScreen('new')}>
-                頒布物を登録
-              </Button>
-              <ToggleButton checked={showArchived} label="アーカイブ済みも表示" onChange={setShowArchived} />
-            </Stack>
             <Paper variant="outlined" sx={{ overflow: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <div className="tlist-head"><span style={{ flex: 1 }}>頒布物</span><span>操作</span></div>
-            <List className="tlist-scroll">
+            <Box ref={itemsPager.ref} className="tpaged-list">
+            <List className="trows-56">
               {visibleItems.length === 0 && (
-                <ListItem><ListItemText primary="頒布物が登録されていません" /></ListItem>
+                <ListItem><ListItemText primary="頒布物未登録　頒布物画面から登録してください" /></ListItem>
               )}
-              {visibleItems.map((item) => {
+              {visibleItems.slice(itemsPager.start, itemsPager.end).map((item) => {
                 const remaining = remainingStock(item, agg);
                 const sold = agg.items[item.id];
                 return (
@@ -2251,7 +2402,16 @@ export default function App() {
                 );
               })}
             </List>
+            </Box>
             </Paper>
+            <Box className="toperation-row">
+              <PageNav pager={itemsPager} />
+              <Box sx={{ flex: 1 }} />
+              <ToggleButton checked={showArchived} label="アーカイブ済みも表示" onChange={setShowArchived} />
+              <Button variant="contained" className={visibleItems.length === 0 ? 'tbtn-set-blink' : undefined} startIcon={<AddIcon />} onClick={() => setItemScreen('new')}>
+                頒布物を登録
+              </Button>
+            </Box>
           </Stack>
         )}
 
@@ -2277,28 +2437,25 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              {lowCash && (
+                <Alert severity="error" sx={{ mt: 1 }}>
+                  レジ金不足　予備金を投入してください
+                </Alert>
+              )}
               {DENOMINATIONS.some((d) => (agg.drawer[String(d)] || 0) < 0) && (
                 <Alert severity="error" sx={{ mt: 1 }}>
                   マイナスの金種があります。記録漏れ（準備金・調整）を確認してください。
                 </Alert>
               )}
             </Paper>
-            <Box className="tfunction-row">
-              <Button variant="contained" className={eventData.entries.length === 0 ? 'tbtn-set-blink' : undefined} onClick={() => setReserveOpen(true)}>準備金・予備金を追加</Button>
-              <Button variant="outlined" onClick={() => setWithdrawOpen(true)}>途中出金</Button>
-              <Button variant="outlined" onClick={() => setAdjustOpen(true)}>調整（経費・過不足）</Button>
-              <Button variant="outlined" color="secondary" onClick={() => setTransferOpen(true)}>
-                他モードへ受け渡し
-              </Button>
-            </Box>
-            <Box className="tscroll-area">
-              <div className="ttable-wrap">
-                <table className="ttable">
+            <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              <div className="ttable-wrap" ref={cashPager.ref} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                <table className="ttable tcash-user-table">
                   <thead>
                     <tr><th>ユーザー</th><th className="num col-amount">配分額</th><th className="num col-amount">出金可能</th><th>内訳</th></tr>
                   </thead>
                   <tbody>
-                    {users.map((u) => {
+                    {users.slice(cashPager.start, cashPager.end).map((u) => {
                       const st = agg.users[u];
                       const others = otherModeAggregates
                         .filter(({ latest }) => latest && (latest.agg.users[u]?.allocation ?? 0) !== 0)
@@ -2322,21 +2479,26 @@ export default function App() {
                 </table>
               </div>
             </Box>
+            <Box className="toperation-row tcash-actions">
+              <PageNav pager={cashPager} />
+              <Box sx={{ flex: 1 }} />
+              <Button variant="contained" className={eventData.entries.length === 0 || lowCash ? 'tbtn-set-blink' : undefined} onClick={() => setReserveOpen(true)}>準備金・予備金を追加</Button>
+              <Button variant="outlined" onClick={() => setWithdrawOpen(true)}>途中出金</Button>
+              <Button variant="outlined" onClick={() => setAdjustOpen(true)}>調整（経費・過不足）</Button>
+              <Button variant="outlined" color="secondary" onClick={() => setTransferOpen(true)}>
+                他モードへ受け渡し
+              </Button>
+            </Box>
           </Stack>
         )}
 
         {tab === 'history' && (
           <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="h6" sx={{ flex: 1 }}>履歴（{eventData.entries.length}件）</Typography>
-              <Button startIcon={<DownloadIcon />} onClick={downloadCsv} disabled={eventData.entries.length === 0}>
-                CSV
-              </Button>
-            </Stack>
             <Paper variant="outlined" sx={{ overflow: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <div className="tlist-head"><span style={{ flex: 1 }}>記録</span><span>操作</span></div>
-            <List className="tlist-scroll">
-              {[...eventData.entries].reverse().map((e) => {
+            <div className="tlist-head"><span style={{ flex: 1 }}>記録（{eventData.entries.length}件）</span><span>操作</span></div>
+            <Box ref={historyPager.ref} className="tpaged-list">
+            <List className="trows-56">
+              {[...eventData.entries].reverse().slice(historyPager.start, historyPager.end).map((e) => {
                 const cancelled = agg.cancelledIds.has(e.id);
                 return (
                   <ListItem
@@ -2371,139 +2533,158 @@ export default function App() {
                 );
               })}
             </List>
+            </Box>
             </Paper>
             {eventData.entries.length === 0 && (
               <Alert severity="info">まだ記録がありません。</Alert>
             )}
+            <Box className="toperation-row">
+              <PageNav pager={historyPager} />
+              <Box sx={{ flex: 1 }} />
+              <Button startIcon={<DownloadIcon />} onClick={downloadCsv} disabled={eventData.entries.length === 0}>
+                CSV
+              </Button>
+            </Box>
           </Stack>
         )}
 
-        {tab === 'operation' && mode === 'maku' && <OperationScreen />}
-
         {tab === 'summary' && (
-          <Stack spacing={1} className="tscroll-area tsummary-layout">
-            <Paper variant="outlined" sx={{ p: 1 }}>
-              <Typography variant="h6" sx={{ mb: 0.5 }}>
-                売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
-              </Typography>
-              <Typography variant="subtitle2" gutterBottom>ユーザー別</Typography>
-              <div className="ttable-wrap">
-                <table className="ttable">
-                  <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th><th>内訳</th></tr></thead>
-                  <tbody>
-                    {users.map((u) => {
-                      const s = agg.users[u];
-                      return (
-                        <tr key={u}>
-                          <td>{u}</td>
-                          <td className="num">{yen(s?.allocation ?? 0)}</td>
-                          <td className="tdim">{`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
-                            (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
-                              ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
-                              : ''
-                          }`}</td>
+          <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
+            <Box ref={summaryPagerRaw.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            {summaryPage.kind === 'users' && (
+              <Paper variant="outlined" sx={{ p: 1, height: '100%' }}>
+                <Typography variant="h6" sx={{ mb: 0.5 }}>
+                  売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
+                </Typography>
+                <Typography variant="subtitle2" gutterBottom>ユーザー別</Typography>
+                <div className="ttable-wrap">
+                  <table className="ttable">
+                    <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th><th>内訳</th></tr></thead>
+                    <tbody>
+                      {users.slice(summaryPage.start, summaryPage.end).map((u) => {
+                        const s = agg.users[u];
+                        return (
+                          <tr key={u}>
+                            <td>{u}</td>
+                            <td className="num">{yen(s?.allocation ?? 0)}</td>
+                            <td className="tdim">{`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
+                              (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
+                                ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
+                                : ''
+                            }`}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Paper>
+            )}
+            {summaryPage.kind === 'items' && (
+              <Paper variant="outlined" sx={{ p: 1, height: '100%' }}>
+                <Typography variant="h6" sx={{ mb: 0.5 }}>
+                  売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
+                </Typography>
+                <Typography variant="subtitle2" gutterBottom>頒布物別</Typography>
+                <div className="ttable-wrap">
+                  <table className="ttable">
+                    <thead><tr><th>頒布物</th><th className="num col-salesqty">販売数</th><th className="num col-amount">売上</th></tr></thead>
+                    <tbody>
+                      {summaryItemRows.slice(summaryPage.start, summaryPage.end).map((s) => (
+                        <tr key={s.itemId}>
+                          <td>{s.name}</td>
+                          <td className="num">{s.soldQty}点</td>
+                          <td className="num">{yen(s.soldAmount)}</td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>頒布物別</Typography>
-              <div className="ttable-wrap">
-                <table className="ttable">
-                  <thead><tr><th>頒布物</th><th className="num col-salesqty">販売数</th><th className="num col-amount">売上</th></tr></thead>
-                  <tbody>
-                    {Object.values(agg.items).map((s) => (
-                      <tr key={s.itemId}>
-                        <td>{s.name}</td>
-                        <td className="num">{s.soldQty}点</td>
-                        <td className="num">{yen(s.soldAmount)}</td>
-                      </tr>
-                    ))}
-                    {Object.keys(agg.items).length === 0 && (
-                      <tr><td colSpan={3}>まだ販売がありません</td></tr>
-                    )}
-                    <tr className="ttotal"><td>合計</td><td /><td className="num">{yen(agg.totalSales)}</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </Paper>
-
-            <Paper variant="outlined" sx={{ p: 1 }}>
-              <Typography variant="h6" sx={{ mb: 0.5 }}>精算 — レジ金 {yen(agg.drawerTotal)} の配分</Typography>
-              <Typography variant="body1" sx={{ mb: 1 }}>
-                レジ残金 {yen(progress.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
-                {progress.overpaidTotal > 0 && (
-                  <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
+                      ))}
+                      {summaryItemRows.length === 0 && (
+                        <tr><td colSpan={3}>まだ販売がありません</td></tr>
+                      )}
+                      {summaryPage.end >= summaryItemRows.length && (
+                        <tr className="ttotal"><td>合計</td><td /><td className="num">{yen(agg.totalSales)}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Paper>
+            )}
+            {summaryPage.kind === 'cards' && (
+              <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
+                <Typography variant="h6" sx={{ mb: 0.5 }}>精算 — レジ金 {yen(agg.drawerTotal)} の配分</Typography>
+                <Typography variant="body1" sx={{ mb: 1 }}>
+                  レジ残金 {yen(progress.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
+                  {progress.overpaidTotal > 0 && (
+                    <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
+                  )}
+                </Typography>
+                {progress.complete ? (
+                  <Alert severity="success" sx={{ mb: 1 }}>
+                    精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
+                  </Alert>
+                ) : settlement.exact ? (
+                  <Alert severity="success" sx={{ mb: 1 }}>
+                    配分額どおりに金種を分けられます。「支払いを記録」で実際に渡した分を記録すると、レジ残金が減っていきます。
+                  </Alert>
+                ) : (
+                  <Alert severity="warning" sx={{ mb: 1 }}>
+                    金種の都合でちょうど分けられないため、差額最小の配分を表示しています。差額は配分残高として残ります。
+                  </Alert>
                 )}
-              </Typography>
-              {progress.complete ? (
-                <Alert severity="success" sx={{ mb: 1 }}>
-                  精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
-                </Alert>
-              ) : settlement.exact ? (
-                <Alert severity="success" sx={{ mb: 1 }}>
-                  配分額どおりに金種を分けられます。各ユーザーの「支払いを記録」で
-                  実際に渡した分を記録すると、レジ残金が減っていきます。
-                </Alert>
-              ) : (
-                <Alert severity="warning" sx={{ mb: 1 }}>
-                  金種の都合でちょうど分けられないため、差額最小の配分を表示しています。
-                  実際に渡した額で支払いを記録すると、差額は配分残高
-                  （未払い／渡し過ぎ）として残ります。後渡しで調整してください。
-                </Alert>
-              )}
-              <Grid container spacing={1}>
-                {users.map((u) => {
-                  const allocation = agg.users[u]?.allocation ?? 0;
-                  const proposed = settlement.allocation[u] ?? emptyCounts();
-                  return (
-                    <Grid key={u} size={{ xs: 12, sm: 6 }}>
-                      <Card variant="outlined">
-                        <CardContent>
-                          <Typography variant="subtitle1">
-                            {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
-                            {(settlement.deviation[u] ?? 0) !== 0 && (
-                              <Typography component="span" variant="body2" color="warning.main">
-                                （配分残高 {yen(allocation)} との差 {yen(settlement.deviation[u])}）
-                              </Typography>
-                            )}
-                          </Typography>
-                          <Typography variant="body2" color="text.secondary" gutterBottom>
-                            配分残高 {yen(allocation)}
-                            {allocation < 0 && '（渡し過ぎ）'}
-                            {allocation === 0 && '（支払い済み）'}
-                          </Typography>
-                          <DenomChips counts={proposed} />
-                          <Box className="tfunction-row" sx={{ mt: 1.5 }}>
-                            <Button
-                              variant="contained"
-                              disabled={allocation <= 0}
-                              onClick={() =>
-                                setSettlementPay({ user: u, counts: proposed, method: 'withdraw' })
-                              }
-                            >
-                              支払いを記録
-                            </Button>
-                            <Button
-                              variant="outlined"
-                              disabled={allocation <= 0}
-                              onClick={() =>
-                                setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
-                              }
-                            >
-                              他モードへ受け渡し
-                            </Button>
-                          </Box>
-                        </CardContent>
-                      </Card>
-                    </Grid>
-                  );
-                })}
-              </Grid>
-              {otherModeAggregates.map(({ mode: m, aggregates }) => (
-                <Box key={m}>
-                  <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>
+                <Grid container spacing={1}>
+                  {users.slice(summaryPage.start, summaryPage.end).map((u) => {
+                    const allocation = agg.users[u]?.allocation ?? 0;
+                    const proposed = settlement.allocation[u] ?? emptyCounts();
+                    return (
+                      <Grid key={u} size={{ xs: 12, sm: 6 }}>
+                        <Card variant="outlined">
+                          <CardContent>
+                            <Typography variant="subtitle1">
+                              {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
+                              {(settlement.deviation[u] ?? 0) !== 0 && (
+                                <Typography component="span" variant="body2" color="warning.main">
+                                  （配分残高 {yen(allocation)} との差 {yen(settlement.deviation[u])}）
+                                </Typography>
+                              )}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" gutterBottom>
+                              配分残高 {yen(allocation)}
+                              {allocation < 0 && '（渡し過ぎ）'}
+                              {allocation === 0 && '（支払い済み）'}
+                            </Typography>
+                            <DenomChips counts={proposed} />
+                            <Box className="tfunction-row" sx={{ mt: 1.5 }}>
+                              <Button
+                                variant="contained"
+                                disabled={allocation <= 0}
+                                onClick={() =>
+                                  setSettlementPay({ user: u, counts: proposed, method: 'withdraw' })
+                                }
+                              >
+                                支払いを記録
+                              </Button>
+                              <Button
+                                variant="outlined"
+                                disabled={allocation <= 0}
+                                onClick={() =>
+                                  setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
+                                }
+                              >
+                                他モードへ受け渡し
+                              </Button>
+                            </Box>
+                          </CardContent>
+                        </Card>
+                      </Grid>
+                    );
+                  })}
+                </Grid>
+              </Paper>
+            )}
+            {summaryPage.kind === 'other' && (() => {
+              const { mode: m, aggregates } = otherModeAggregates[summaryPage.modeIdx];
+              return (
+                <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
+                  <Typography variant="h6" sx={{ mb: 0.5 }}>
                     {MODES[m].label}に残っている配分
                   </Typography>
                   {aggregates.length === 0 ? (
@@ -2543,23 +2724,27 @@ export default function App() {
                       );
                     })
                   )}
-                </Box>
-              ))}
-              <Typography variant="caption" color="text.secondary">
-                あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
-                記録するとこちらの配分に移ります。
-              </Typography>
-              {settlement.transfers.length > 0 && (
-                <>
-                  <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>後渡し</Typography>
-                  {settlement.transfers.map((t, i) => (
-                    <Typography key={i} variant="body1">
-                      {t.from} → {t.to} に <b>{yen(t.amount)}</b>
-                    </Typography>
-                  ))}
-                </>
-              )}
-            </Paper>
+                  <Typography variant="caption" color="text.secondary">
+                    あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
+                    記録するとこちらの配分に移ります。
+                  </Typography>
+                  {settlement.transfers.length > 0 && (
+                    <>
+                      <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>後渡し</Typography>
+                      {settlement.transfers.map((tr, i) => (
+                        <Typography key={i} variant="body1">
+                          {tr.from} → {tr.to} に <b>{yen(tr.amount)}</b>
+                        </Typography>
+                      ))}
+                    </>
+                  )}
+                </Paper>
+              );
+            })()}
+            </Box>
+            <Box className="toperation-row">
+              <PageNav pager={summaryPager} />
+            </Box>
           </Stack>
         )}
       </Box>
@@ -2698,21 +2883,45 @@ export default function App() {
       initialName={userNameScreen.target?.name ?? ''}
       existingNames={allSavedNames}
       excludeName={userNameScreen.target?.name}
-      onClose={() => setUserNameScreen(null)}
-      onSave={(name) =>
+      initialModes={
         userNameScreen.target
-          ? renameUser(userNameScreen.target, name)
-          : addUser(name, userNameScreen.selectAfter)
+          ? membershipModesOf(
+              {
+                maku: usersByMode.maku.users,
+                yakiri: usersByMode.yakiri.users,
+                'yakiri-kansai': usersByMode['yakiri-kansai'].users,
+              },
+              mode,
+              userNameScreen.target,
+            )
+          : [mode]
       }
+      onClose={() => setUserNameScreen(null)}
+      onSave={async (name, modes) => {
+        if (userNameScreen.target) {
+          await editUser(userNameScreen.target, name, modes);
+        } else {
+          await addUser(name, modes, userNameScreen.selectAfter);
+        }
+      }}
     />
   )}
   {userManageOpen && mode && (
     <UserManageScreen
+      mode={mode}
       users={usersState.users}
+      usersByMode={{
+        maku: usersByMode.maku.users,
+        yakiri: usersByMode.yakiri.users,
+        'yakiri-kansai': usersByMode['yakiri-kansai'].users,
+      }}
       existingNames={allSavedNames}
-      onClose={() => setUserManageOpen(false)}
-      onAdd={(name) => addUser(name, false)}
-      onRename={(u, name) => renameUser(u, name)}
+      onClose={closeUserManage}
+      onAdd={(name, modes) => addUser(name, modes, false)}
+      onRename={async (u, name, modes) => {
+        // 自分を除外したら管理画面に滞留せず、ユーザー選択へ戻す
+        if (await editUser(u, name, modes)) setUserManageOpen(false);
+      }}
     />
   )}
   {transferOpen && user && eventId && mode && currentEvent && (
@@ -2863,6 +3072,7 @@ export default function App() {
               disabled={subScreenOpen || effectiveStep === 'mode'}
               onClick={() => {
                 setSetupFromMenu(setupComplete);
+                setSetupEventOnly(false);
                 setSetupStep('mode');
               }}
             >

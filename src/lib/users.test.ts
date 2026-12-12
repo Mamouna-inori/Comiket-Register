@@ -3,6 +3,7 @@ import {
   ModeDataset,
   SHARED_USER_KEY,
   collectUserNames,
+  membershipModesOf,
   normalizePreviousNames,
   planSeedMigration,
   planUserRename,
@@ -562,5 +563,69 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
     expect(plan.userWrites[0].mode).toBe('maku');
     expect(plan.entryWrites).toHaveLength(1);
     expect(plan.entryWrites[0].entry.target).toBe('てぃー');
+  });
+});
+
+
+describe('membershipModesOf / 所属編集', () => {
+  it('sharedKeyで束ねた任意のモード組合せを所属として返す', () => {
+    const rec = (id: string, extra: object = {}) => ({
+      id, name: '新規', sortOrder: 9, createdAt: 1, updatedAt: 1,
+      updatedBy: 'x', sharedKey: 'person-1', ...extra,
+    });
+    const byMode = {
+      maku: [rec('a')],
+      yakiri: [],
+      'yakiri-kansai': [rec('b')],
+    } as never;
+    expect(membershipModesOf(byMode, 'maku', rec('a') as never)).toEqual([
+      'maku', 'yakiri-kansai',
+    ]);
+  });
+
+  it('除外墓標（excluded）のモードは所属に含めない', () => {
+    const maku = seedUsers('maku');
+    const yakiri = seedUsers('yakiri').map((u) =>
+      u.name === 'まもうな' ? { ...u, excluded: true } : u,
+    );
+    const byMode = {
+      maku, yakiri, 'yakiri-kansai': seedUsers('yakiri-kansai'),
+    };
+    expect(membershipModesOf(byMode, 'maku', maku[0])).toEqual(['maku']);
+  });
+
+  it('改名は定義表に無いモードの共有レコード（墓標含む）にも伝播する', () => {
+    const target = {
+      id: 'a', name: '新規', sortOrder: 9, createdAt: 1, updatedAt: 1,
+      updatedBy: 'x', sharedKey: 'person-1',
+    };
+    const plan = planUserRename({
+      mode: 'maku', target, newName: '改名後', actor: 'x', now: 2,
+      datasets: [
+        { mode: 'maku', users: [target], events: [], itemsByEvent: {}, entriesByEvent: {} },
+        {
+          mode: 'yakiri-kansai',
+          users: [{ ...target, id: 'b', excluded: true }],
+          events: [], itemsByEvent: {}, entriesByEvent: {},
+        },
+      ],
+      sharedItems: [],
+    });
+    expect(plan.userWrites.map((w) => w.mode).sort()).toEqual([
+      'maku', 'yakiri-kansai',
+    ]);
+    const kansai = plan.userWrites.find((w) => w.mode === 'yakiri-kansai');
+    expect(kansai?.user.name).toBe('改名後');
+    expect(kansai?.user.excluded).toBe(true);
+  });
+
+  it('除外後も台帳出現名で集計ユーザーに残る', () => {
+    const names = collectUserNames([], [], [
+      {
+        id: 'e1', type: 'sale', createdAt: 1, actor: 'まもうな', total: 900,
+        items: [{ itemId: 'i', name: '本', price: 900, qty: 1, recipient: 'まもうな' }],
+      } as never,
+    ]);
+    expect(names).toContain('まもうな');
   });
 });

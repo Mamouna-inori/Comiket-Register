@@ -21,6 +21,7 @@ import {
   planUserRename,
   seedUsers,
   seedUsersWithShared,
+  findPersonRecord,
   sharedKeyOf,
   sharedModesOf,
   sortUsers,
@@ -595,9 +596,14 @@ export function getUsers(mode: ModeId): UsersState {
   const raw = isDemo
     ? loadDemo().users[mode] ?? {}
     : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
-  let users = sortUsers(Object.values(raw).map(normalizeUser));
+  let users = sortUsers(
+    Object.values(raw).map(normalizeUser).filter((u) => !u.excluded),
+  );
   // オフライン初回起動・初期化送信前でも選択画面が使えるようデフォルトを表示
-  if (users.length === 0) users = seedUsersWithShared(mode, sharedCurrentsFor(mode));
+  // （全員除外済みの場合は墓標だけが残るため、rawが空の時だけ補う）
+  if (Object.keys(raw).length === 0) {
+    users = seedUsersWithShared(mode, sharedCurrentsFor(mode));
+  }
   return { users, loaded: isDemo || usersLoaded.has(mode) };
 }
 
@@ -790,6 +796,70 @@ export async function renameUser(
   for (const item of plan.sharedItemWrites) writeSharedItem(item);
   for (const w of plan.entryWrites) writeEntry(w.eventId, w.entry);
   return { rewritten: plan.rewritten };
+}
+
+
+/**
+ * ユーザーの追加・編集（名前＋所属モード）を保存する。
+ *
+ * - target が null なら新規追加。選択した全モードにレコードを作る。
+ * - 編集時は改名を先に全モード伝播させ、その後に所属の追加・除外を反映する。
+ * - 同一人物は sharedKey で束ねる（複数モード所属時に未設定なら新規発行し、
+ *   既存レコードにも付ける）。改名伝播は sharedKey の実在モードへ及ぶ。
+ * - 除外は物理削除ではなく excluded 墓標を書く（初期ユーザー補完での
+ *   復活防止。台帳・頒布物の名前参照は残し、集計から金額は消えない）。
+ * - modes は最低1つ必須（呼び出し側で検証）。
+ */
+export async function saveUserWithModes(args: {
+  mode: ModeId;
+  target: UserInfo | null;
+  name: string;
+  modes: ModeId[];
+  actor: string;
+}): Promise<{ sharedKey?: string }> {
+  const { mode, target, name, modes, actor } = args;
+  const now = Date.now();
+  let sharedKey = target ? sharedKeyOf(mode, target) : undefined;
+  if (target && target.name !== name) {
+    await renameUser(mode, target, name, actor);
+  }
+  if (!sharedKey && modes.length > 1) {
+    sharedKey = `person-${target?.id ?? newId()}`;
+  }
+  for (const m of ALL_MODES) {
+    const existing = await fetchUsersFresh(m);
+    // fetchUsersFresh は除外墓標を除いた一覧を返すため、墓標は生キャッシュからも探す
+    const rawAll = isDemo
+      ? Object.values(loadDemo().users[m] ?? {})
+      : Object.values(mergePending(usersCache.get(m) ?? {}, `register/modes/${m}/users/`));
+    const rec =
+      findPersonRecord(m, rawAll.map(normalizeUser), sharedKey, name) ??
+      findPersonRecord(m, existing, sharedKey, name);
+    if (modes.includes(m)) {
+      if (rec && !rec.excluded && rec.name === name && rec.sharedKey === sharedKey) {
+        continue;
+      }
+      const base: UserInfo = rec ?? {
+        id: newId(),
+        name,
+        sortOrder: existing.reduce((mx, u) => Math.max(mx, u.sortOrder), -1) + 1,
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: actor,
+      };
+      const { excluded: _excluded, ...rest } = base;
+      writeUser(m, {
+        ...rest,
+        name,
+        ...(sharedKey ? { sharedKey } : {}),
+        updatedAt: now,
+        updatedBy: actor,
+      });
+    } else if (rec && !rec.excluded) {
+      writeUser(m, { ...rec, name, excluded: true, updatedAt: now, updatedBy: actor });
+    }
+  }
+  return { sharedKey };
 }
 
 export function getEvents(mode: ModeId): EventsState {
