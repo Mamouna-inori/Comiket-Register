@@ -1,6 +1,6 @@
 /* PWA Service Worker: アプリシェルをキャッシュしてオフライン起動可能にする。
    Firebase への通信（クロスオリジン）は素通しする。 */
-const CACHE = 'comiket-register-v1';
+const CACHE = 'comiket-register-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
