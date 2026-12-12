@@ -75,8 +75,9 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 
 ## 技術構成
 
-- Vite + React + TypeScript + MUI (Material UI)
-  - デザインは E233系 TIMS モニタ画面の再現スタイル（MUI は土台のみ）:
+- Vite + React + TypeScript（UIライブラリなし）
+  - デザインは E233系 TIMS モニタ画面の再現スタイル（自前コンポーネント
+    src/ui.tsx ＋自前CSS src/tims.css。MUI/Emotion は除去済み）:
     黒いステータスバー（モード/ユーザー/イベント・時刻・モード選択）、
     平坦なスレート青灰地、緑タイトル＋画面コード、シアン強調、下部の青い
     メニューボタン列。画面コードは C00AA/D13AA/D00AA/D01AB/C07AA/C08AA/

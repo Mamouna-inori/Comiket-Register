@@ -1,48 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
-  Box,
-  Button,
-  ButtonBase,
-  Card,
-  CardActionArea,
-  CardContent,
-  Checkbox,
-  CircularProgress,
-  CssBaseline,
-  Divider,
-  FormControl,
-  FormControlLabel,
-  Grid,
-  IconButton,
-  InputLabel,
-  List,
-  ListItem,
-  ListItemText,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Switch,
-  TextField,
-  ThemeProvider,
-  Tooltip,
-  Typography,
-  createTheme,
-  useMediaQuery,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import RemoveIcon from '@mui/icons-material/Remove';
-import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import VolumeOffIcon from '@mui/icons-material/VolumeOff';
-import ScreenLockPortraitIcon from '@mui/icons-material/ScreenLockPortrait';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
-import DownloadIcon from '@mui/icons-material/Download';
-import PersonAddIcon from '@mui/icons-material/PersonAdd';
-import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+  AddIcon, Alert, ArrowBackIcon, Box, Button, ButtonBase, Card, CardActionArea,
+  CardContent, Checkbox, CircularProgress, Divider, EditIcon, FormControl,
+  FormControlLabel, Grid, IconButton, InputLabel, List, ListItem, ListItemText,
+  DeleteIcon, DownloadIcon, ManageAccountsIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
+  ScreenLockPortraitIcon, Select, ShoppingCartIcon, Stack, Switch, TextField,
+  Tooltip, Typography, VolumeOffIcon, VolumeUpIcon, useMediaQuery,
+} from './ui';
+import './tims.css';
 import {
   Counts,
   DENOMINATIONS,
@@ -297,7 +262,7 @@ function FullScreen(props: {
     <Box
       sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
       onChangeCapture={() => setDirty(true)}
-      onClickCapture={(e) => {
+      onClickCapture={(e: React.MouseEvent) => {
         const btn = (e.target as HTMLElement).closest('button');
         if (!btn) return;
         const label = (btn.textContent ?? '').trim();
@@ -455,7 +420,7 @@ function CountsEditor(props: {
                 </Typography>
                 <Stack direction="row" alignItems="center" justifyContent="space-between">
                   <IconButton size="small" onClick={() => setCount(d, count - 1)} disabled={count <= 0}>
-                    <RemoveIcon fontSize="small" />
+                    <RemoveIcon />
                   </IconButton>
                   <TextField
                     size="small"
@@ -467,7 +432,7 @@ function CountsEditor(props: {
                     error={over}
                   />
                   <IconButton size="small" onClick={() => setCount(d, count + 1)}>
-                    <AddIcon fontSize="small" />
+                    <AddIcon />
                   </IconButton>
                 </Stack>
               </Paper>
@@ -1407,330 +1372,11 @@ export default function App() {
     if (!soundOn) return;
     const onDown = (e: PointerEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el?.closest('button, [role="button"], .MuiMenuItem-root')) beep();
+      if (el?.closest('button, [role="button"]')) beep();
     };
     document.addEventListener('pointerdown', onDown, true);
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [soundOn]);
-
-  // TIMS モニタ再現テーマ。平坦な単色面・矩形・細罫線・ドットゴシック。
-  const theme = useMemo(
-    () =>
-      createTheme({
-        palette: {
-          mode: 'dark',
-          primary: {
-            main: scheme.primary, light: scheme.primaryContainer,
-            dark: scheme.onPrimaryContainer, contrastText: scheme.onPrimary,
-          },
-          secondary: {
-            main: scheme.secondary, light: scheme.secondaryContainer,
-            dark: scheme.onSecondaryContainer, contrastText: scheme.onSecondary,
-          },
-          warning: { main: TIMS.yellow, contrastText: '#2e2a00' },
-          error: {
-            main: scheme.error, light: scheme.errorContainer,
-            dark: scheme.onErrorContainer, contrastText: scheme.onError,
-          },
-          success: { main: TIMS.green, contrastText: '#04140c' },
-          info: { main: TIMS.cyan, contrastText: '#04222e' },
-          background: { default: TIMS.bezel, paper: TIMS.panel },
-          text: { primary: TIMS.text, secondary: TIMS.textDim },
-          divider: TIMS.lineDim,
-          action: {
-            hoverOpacity: 0.12, focusOpacity: 0.16,
-            selectedOpacity: 0.16, activatedOpacity: 0.16, disabledOpacity: 0.45,
-          },
-        },
-        typography: {
-          // MS ゴシックのビットマップ字形が狙い。無い環境では等幅ドット角ゴシックの
-          // DotGothic16（OFL、自前ホスティング・サブセット）を次点にする
-          fontFamily:
-            '"MS Gothic","ＭＳ ゴシック","DotGothic16","Hiragino Kaku Gothic ProN",sans-serif',
-          h4: { fontSize: 32, lineHeight: 1.25 },
-          h5: { fontSize: 32, lineHeight: 1.25 },
-          h6: { fontSize: 16, lineHeight: 1.5 },
-          subtitle1: { fontSize: 16, lineHeight: 1.5 },
-          subtitle2: { fontSize: 16, lineHeight: 1.5 },
-          body1: { fontSize: 16, lineHeight: 1.5 },
-          body2: { fontSize: 16, lineHeight: 1.5 },
-          caption: { fontSize: 16, lineHeight: 1.5 },
-          button: { fontSize: 16, lineHeight: 1.25 },
-        },
-        shape: { borderRadius: 0 },
-        components: {
-          MuiCssBaseline: {
-            styleOverrides: {
-              body: {
-                backgroundColor: TIMS.bezel,
-                minHeight: '100dvh',
-                fontVariantNumeric: 'tabular-nums',
-                WebkitTapHighlightColor: 'transparent',
-                overscrollBehavior: 'none',
-                // ドット字形の輪郭を保つ（アンチエイリアス無効）
-                WebkitFontSmoothing: 'none' as never,
-                textRendering: 'optimizeSpeed',
-              },
-              // ドットゴシックは太字グリフが無いため合成太字を避ける
-              'b, strong': { color: TIMS.cyanPale },
-            },
-          },
-          MuiCard: {
-            styleOverrides: {
-              root: {
-                backgroundImage: 'none',
-                backgroundColor: TIMS.panel,
-                borderRadius: 0,
-                boxShadow: 'none',
-                '&.MuiPaper-outlined': { border: `1px solid ${TIMS.lineDim}` },
-              },
-            },
-          },
-          MuiPaper: {
-            styleOverrides: {
-              root: {
-                backgroundImage: 'none',
-                backgroundColor: TIMS.panel,
-                borderRadius: 0,
-                boxShadow: 'none',
-              },
-              outlined: { border: `1px solid ${TIMS.lineDim}` },
-            },
-          },
-          // TIMS タッチボタン: 青面＋明色（上・左）／暗色（下・右）の単色ベベルで
-          // 立体感を出す。押下でベベル反転＋面が沈む。無効は灰色。
-          MuiButton: {
-            styleOverrides: {
-              root: {
-                borderRadius: 0,
-                minHeight: 44,
-                padding: '8px 16px',
-                textTransform: 'none',
-                color: '#ffffff',
-                backgroundColor: TIMS.blue,
-                ...BEVEL,
-                '&:hover': { backgroundColor: TIMS.blueHover, ...BEVEL },
-                '&:active': {
-                  backgroundColor: TIMS.bluePressed,
-                  color: '#ffffff',
-                  ...BEVEL_PRESSED,
-                },
-                '&.Mui-disabled': {
-                  backgroundColor: '#5a6666',
-                  color: '#aebbbb',
-                  borderTop: '2px solid #8a9a9a',
-                  borderLeft: '2px solid #7d8d8d',
-                  borderBottom: '2px solid #39464a',
-                  borderRight: '2px solid #45555a',
-                  boxShadow: 'none',
-                },
-              },
-              contained: { color: '#ffffff' },
-              outlined: { color: '#ffffff' },
-              text: { color: '#ffffff' },
-              colorError: {
-                backgroundColor: '#a02c2c',
-                borderTop: '2px solid #ffb3ab',
-                borderLeft: '2px solid #e88a80',
-                borderBottom: '2px solid #4a0f0f',
-                borderRight: '2px solid #661616',
-                boxShadow: 'inset 1px 1px 0 #c44a4a, inset -1px -1px 0 #7d1f1f',
-                '&:hover': { backgroundColor: '#b23838' },
-                '&:active': { backgroundColor: '#7d1f1f', ...BEVEL_PRESSED },
-              },
-              sizeLarge: { minHeight: 48, fontSize: 16, padding: '10px 24px' },
-              sizeSmall: { minHeight: 44, fontSize: 16, padding: '6px 12px' },
-            },
-          },
-          MuiIconButton: {
-            styleOverrides: {
-              root: {
-                width: 48, height: 48, borderRadius: 0,
-                color: '#ffffff',
-                backgroundColor: TIMS.blue,
-                ...BEVEL,
-                '&:hover': { backgroundColor: TIMS.blueHover, ...BEVEL },
-                '&:active': { backgroundColor: TIMS.bluePressed, ...BEVEL_PRESSED },
-                '&.Mui-disabled': {
-                  backgroundColor: '#5a6666', color: '#aebbbb', boxShadow: 'none',
-                },
-              },
-              sizeSmall: { width: 44, height: 44 },
-            },
-          },
-          MuiAppBar: {
-            styleOverrides: {
-              root: {
-                backgroundImage: 'none', backgroundColor: TIMS.header,
-                color: TIMS.text, boxShadow: 'none',
-                borderBottom: `1px solid ${TIMS.lineDim}`,
-              },
-            },
-          },
-          MuiMenu: {
-            styleOverrides: {
-              paper: {
-                backgroundColor: TIMS.panelDark,
-                border: `1px solid ${TIMS.line}`,
-                borderRadius: 0,
-                maxHeight: 'min(480px, calc(100dvh - 32px))',
-                overflowY: 'auto', WebkitOverflowScrolling: 'touch',
-                boxShadow: 'none',
-              },
-              list: { padding: 0 },
-            },
-          },
-          MuiPopover: {
-            styleOverrides: {
-              paper: {
-                backgroundColor: TIMS.panelDark,
-                border: `1px solid ${TIMS.line}`, borderRadius: 0,
-                maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
-              },
-            },
-          },
-          MuiMenuItem: {
-            styleOverrides: {
-              root: {
-                minHeight: 48, padding: '8px 12px', fontSize: 16,
-                whiteSpace: 'normal', overflowWrap: 'anywhere',
-                borderBottom: `1px solid ${TIMS.lineDim}`,
-                '&:hover': { backgroundColor: TIMS.panelLight },
-                '&.Mui-selected': {
-                  backgroundColor: TIMS.selectedBg, color: TIMS.selectedText,
-                  '&:hover': { backgroundColor: TIMS.selectedBg },
-                },
-              },
-            },
-          },
-          MuiSelect: {
-            defaultProps: {
-              MenuProps: {
-                PaperProps: {
-                  sx: { maxHeight: 'min(480px, calc(100dvh - 32px))', overflowY: 'auto' },
-                },
-                marginThreshold: 12,
-              },
-            },
-            styleOverrides: {
-              root: { minHeight: 56 },
-              select: { display: 'flex', alignItems: 'center' },
-              icon: { color: TIMS.cyanPale },
-            },
-          },
-          // 入力欄 = 黒地にシアン文字（表示器風）
-          MuiOutlinedInput: {
-            styleOverrides: {
-              root: {
-                borderRadius: 0, minHeight: 56,
-                backgroundColor: '#101818', color: TIMS.cyanPale,
-                '& .MuiOutlinedInput-notchedOutline': { borderColor: TIMS.line },
-                '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff' },
-                '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                  borderColor: TIMS.cyan, borderWidth: 2,
-                },
-                '&.Mui-disabled': { color: '#8a9a9a' },
-              },
-              input: { padding: '12px' },
-              sizeSmall: { minHeight: 48 },
-            },
-          },
-          MuiInputLabel: {
-            styleOverrides: {
-              root: {
-                color: TIMS.textDim,
-                '&.Mui-focused': { color: TIMS.cyan },
-                '&.MuiInputLabel-shrink': {
-                  backgroundColor: TIMS.bg, padding: '0 4px',
-                },
-              },
-            },
-          },
-          MuiList: { styleOverrides: { root: { padding: 0 } } },
-          MuiListItem: {
-            styleOverrides: {
-              root: { minHeight: 48, padding: '8px 16px' },
-            },
-          },
-          MuiListItemText: {
-            styleOverrides: {
-              primary: { fontSize: 16, lineHeight: 1.4 },
-              secondary: { fontSize: 16, lineHeight: 1.45, color: TIMS.textDim },
-            },
-          },
-          MuiCardActionArea: {
-            styleOverrides: {
-              root: {
-                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0 },
-                '&:active': { backgroundColor: TIMS.panelDark },
-              },
-            },
-          },
-          MuiAlert: {
-            styleOverrides: {
-              root: {
-                borderRadius: 0, padding: '10px 12px', alignItems: 'center',
-                backgroundColor: '#101818', border: `1px solid ${TIMS.line}`,
-                color: TIMS.text,
-              },
-              standardInfo: { borderColor: TIMS.cyan, color: TIMS.cyanPale },
-              standardWarning: { borderColor: TIMS.yellow, color: TIMS.yellow },
-              standardError: { borderColor: '#ff8a80', color: '#ffb3ab' },
-              standardSuccess: { borderColor: TIMS.green, color: TIMS.green },
-              icon: { color: 'inherit' },
-            },
-          },
-          MuiSwitch: {
-            styleOverrides: {
-              root: { width: 56, height: 36, padding: 0 },
-              switchBase: {
-                padding: 6,
-                color: '#c8d6d6',
-                '&.Mui-checked': {
-                  transform: 'translateX(20px)', color: '#04140c',
-                  '& + .MuiSwitch-track': {
-                    backgroundColor: TIMS.green, opacity: 1,
-                    border: `1px solid ${TIMS.green}`,
-                  },
-                },
-              },
-              thumb: {
-                width: 22, height: 22, borderRadius: 0,
-                backgroundColor: '#c8d6d6', boxShadow: 'none',
-              },
-              track: {
-                borderRadius: 0, backgroundColor: '#101818',
-                border: `1px solid ${TIMS.line}`, opacity: 1,
-              },
-            },
-          },
-          MuiCheckbox: {
-            styleOverrides: {
-              root: {
-                width: 48, height: 48, borderRadius: 0, color: TIMS.cyanPale,
-                '&.Mui-checked': { color: TIMS.green },
-              },
-            },
-          },
-          MuiDivider: {
-            styleOverrides: { root: { borderColor: TIMS.lineDim } },
-          },
-          MuiTooltip: {
-            styleOverrides: {
-              tooltip: {
-                backgroundColor: '#000000', color: TIMS.cyanPale,
-                border: `1px solid ${TIMS.line}`, borderRadius: 0,
-                fontSize: 12, padding: '4px 8px',
-              },
-            },
-          },
-          MuiCircularProgress: {
-            styleOverrides: { root: { color: TIMS.cyan } },
-          },
-        },
-      }),
-    [scheme],
-  );
 
   const setSelection = (next: Selection) => {
     setSelectionState(next);
@@ -2016,7 +1662,7 @@ export default function App() {
                         onClick={() => setUserNameScreen({ target: u, selectAfter: false })}
                         sx={{ position: 'absolute', top: 4, right: 4 }}
                       >
-                        <EditIcon fontSize="small" />
+                        <EditIcon />
                       </IconButton>
                     </Tooltip>
                   </Card>
@@ -2160,7 +1806,7 @@ export default function App() {
                 </Typography>
               </Box>
               <IconButton size="small" onClick={() => setCartQty(l.itemId, l.qty - 1)}>
-                <RemoveIcon fontSize="small" />
+                <RemoveIcon />
               </IconButton>
               <Typography sx={{ minWidth: 24, textAlign: 'center' }}>{l.qty}</Typography>
               <IconButton
@@ -2170,7 +1816,7 @@ export default function App() {
                   if (item) addToCart(item);
                 }}
               >
-                <AddIcon fontSize="small" />
+                <AddIcon />
               </IconButton>
               <Typography variant="body2" sx={{ minWidth: 72, textAlign: 'right' }}>
                 {yen(l.price * l.qty)}
@@ -3085,11 +2731,5 @@ export default function App() {
     </Box>
   );
 
-  return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      {renderShell()}
-
-    </ThemeProvider>
-  );
+  return renderShell();
 }
