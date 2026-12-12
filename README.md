@@ -1,14 +1,21 @@
 # コミケレジ
 
 コミケ用 簡易レジ・釣銭／売上管理 WebApp。
-Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https://mamouna.net/comiket-register/ ）。
+Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https://mamouna.net/Comiket-Register/ ）。
 
 ## 機能
 
-- 起動フロー: モード選択（幕 / 矢切）→ ユーザー選択 → イベント選択・作成 → 機能画面
-  - 幕: まもうな、Azusa、方向幕量産者、TS583
-  - 矢切: ミチザワ、P、ひかみな、レイラー
+- 起動フロー: モード選択（まくｩｻｧゴハまもLaboのLED奇想録所 / 矢切ディスカッション統括部）→ ユーザー選択 → イベント選択・作成 → 機能画面
+  - まくｩｻｧゴハまもLaboのLED奇想録所（内部ID `maku`）の初期ユーザー: まもうな、Azusa、方向幕量産者、TS583
+  - 矢切ディスカッション統括部（内部ID `yakiri`）の初期ユーザー: ミチザワ、P、ひかみな、レイラー
   - 選択は端末に保存され、ヘッダーのチップからいつでも切替可能
+- ユーザー管理: ユーザー選択画面とヘッダーの管理ボタンから、ユーザーの追加と
+  名前変更ができる（空・同一モード内重複は不可、削除は台帳参照保護のため無し）。
+  一覧はモードごとに RTDB へ保存され、`users` ノードが無い既存DBでは
+  デフォルトユーザーを決定的IDで初期化する。改名時はそのモードの全イベントの
+  頒布物・台帳・イベント作成者内の旧名参照を新名へ書き換えて伝播させる。
+  集計・精算は「保存済みユーザー ∪ 台帳/頒布物に現れる名前」で行うため、
+  旧名の記録が残っても金額は消えない
 - モード×イベント（日付）単位でデータ分離。イベント作成時に前イベントから頒布物をコピー可能
 - 頒布物: 名称・価格（0円可）・在庫数（無制限可）・売上受取ユーザー。アーカイブ可。
   価格・受取人の変更は過去売上に遡及しない（会計時にスナップショット）
@@ -38,13 +45,14 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 
 - Vite + React + TypeScript + MUI (Material UI)
 - Firebase JS SDK / Realtime Database（プロジェクト `register-1109b`、config は `src/lib/store.ts`）
-- `vite.config.ts` の `base: './'` によりサブパス配信（`/comiket-register/`）に対応。
+- `vite.config.ts` の `base: './'` によりサブパス配信（`/Comiket-Register/`）に対応。
   このリポジトリに CNAME は不要（ユーザーサイト側でカスタムドメイン設定済み）
 
 ## データモデル（RTDB）
 
 ```
 register/
+  modes/{maku|yakiri}/users/{userId}     … ユーザー {id, name, sortOrder, createdAt, updatedAt, updatedBy, previousNames?}
   modes/{maku|yakiri}/events/{eventId}   … イベント {name, date, createdAt, createdBy, archived?}
   items/{eventId}/{itemId}               … 頒布物 {name, price, stock(null=無制限), recipient, archived?, updatedAt, updatedBy}
   ledger/{eventId}/{entryId}             … 台帳エントリ（追記型、entryId はクライアント生成UUID）
@@ -92,7 +100,7 @@ URL に `?demo=1` を付けると、本番DBに一切触れないローカルデ
    **GitHub Actions** にする
 3. `main` ブランチへ push すると `.github/workflows/deploy.yml` が
    テスト → ビルド → Pages デプロイを実行する
-4. 公開URLは https://mamouna.net/comiket-register/
+4. 公開URLは https://mamouna.net/Comiket-Register/
    （ユーザーサイト側のカスタムドメインによりプロジェクトサイトがサブパスになる。
    このリポジトリに CNAME ファイルは置かない）
 
@@ -124,3 +132,5 @@ URL に `?demo=1` を付けると、本番DBに一切触れないローカルデ
   （台帳集計で検出でき、レジ金画面で警告表示。調整・取消で修正する運用）
 - 頒布物の削除はアーカイブのみ（履歴保全のため物理削除なし）
 - イベントの削除・アーカイブUIは未実装（RTDB 上で `archived: true` にすれば一覧から消える）
+- 改名時点でオフラインだった他端末が旧名のまま書き込んだ記録は旧名で残る
+  （集計上は別ユーザーとして表示され金額は消えないが、新名への付け替えは手動対応）

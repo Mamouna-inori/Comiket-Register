@@ -6,9 +6,21 @@ export type Counts = Record<string, number>;
 export type ModeId = 'maku' | 'yakiri';
 
 export const MODES: Record<ModeId, { label: string; users: string[] }> = {
-  maku: { label: '幕', users: ['まもうな', 'Azusa', '方向幕量産者', 'TS583'] },
-  yakiri: { label: '矢切', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー'] },
+  maku: { label: 'まくｩｻｧゴハまもLaboのLED奇想録所', users: ['まもうな', 'Azusa', '方向幕量産者', 'TS583'] },
+  yakiri: { label: '矢切ディスカッション統括部', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー'] },
 };
+
+/** モードごとのユーザー（RTDB: register/modes/{mode}/users/{id}） */
+export interface UserInfo {
+  id: string;
+  name: string;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+  updatedBy: string;
+  /** 改名履歴（旧名）。他端末の保存済み選択を新名へ追随させるために使う */
+  previousNames?: string[];
+}
 
 export interface EventInfo {
   id: string;

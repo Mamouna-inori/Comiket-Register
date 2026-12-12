@@ -52,6 +52,8 @@ import EditIcon from '@mui/icons-material/Edit';
 import DownloadIcon from '@mui/icons-material/Download';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import CloudDoneIcon from '@mui/icons-material/CloudDone';
+import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import {
   Counts,
   DENOMINATIONS,
@@ -61,6 +63,7 @@ import {
   MODES,
   ModeId,
   SaleLine,
+  UserInfo,
   addCounts,
   countsTotal,
   emptyCounts,
@@ -73,16 +76,20 @@ import {
   getEventData,
   getEvents,
   getItemsOf,
+  getUsers,
   isConnected,
   isDemo,
   newId,
   pendingCount,
+  renameUser as renameUserInStore,
   resetDemo,
   subscribeStore,
   writeEntry,
   writeEvent,
   writeItem,
+  writeUser,
 } from './lib/store';
+import { collectUserNames, validateUserName } from './lib/users';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const DARK_KEY = 'comiket-register-dark-v1';
@@ -215,11 +222,124 @@ function UserSelect(props: {
     <FormControl fullWidth size="small">
       <InputLabel>{props.label}</InputLabel>
       <Select label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-        {props.users.map((u) => (
+        {(props.users.includes(props.value) ? props.users : [...props.users, props.value]).map((u) => (
           <MenuItem key={u} value={u}>{u}</MenuItem>
         ))}
       </Select>
     </FormControl>
+  );
+}
+
+function UserNameDialog(props: {
+  title: string;
+  initialName: string;
+  existingNames: string[];
+  excludeName?: string;
+  onClose: () => void;
+  onSave: (name: string) => Promise<void>;
+}) {
+  const [name, setName] = useState(props.initialName);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    const v = validateUserName(name, props.existingNames, props.excludeName);
+    if (!v.ok) {
+      setError(v.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      await props.onSave(v.name);
+      props.onClose();
+    } catch {
+      setError('保存に失敗しました。もう一度お試しください');
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open onClose={saving ? undefined : props.onClose} fullWidth maxWidth="xs">
+      <DialogTitle>{props.title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            label="ユーザー名"
+            value={name}
+            onChange={(e) => { setName(e.target.value); setError(''); }}
+            error={error !== ''}
+            helperText={error || undefined}
+            autoFocus
+            onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
+          />
+          {props.excludeName && (
+            <Alert severity="info">
+              名前を変更すると、過去の頒布物・台帳内の「{props.excludeName}」の記録も新しい名前に書き換わります。
+            </Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose} disabled={saving}>キャンセル</Button>
+        <Button variant="contained" onClick={() => void save()} disabled={saving}>
+          {saving ? '保存中…' : '保存'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function UserManageDialog(props: {
+  users: UserInfo[];
+  onClose: () => void;
+  onAdd: (name: string) => Promise<void>;
+  onRename: (user: UserInfo, name: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState<UserInfo | 'new' | null>(null);
+  const existingNames = props.users.map((u) => u.name);
+  return (
+    <>
+      <Dialog open onClose={props.onClose} fullWidth maxWidth="xs">
+        <DialogTitle>ユーザー管理</DialogTitle>
+        <DialogContent>
+          <List>
+            {props.users.map((u) => (
+              <ListItem
+                key={u.id}
+                divider
+                secondaryAction={
+                  <IconButton aria-label={`${u.name} の名前を変更`} onClick={() => setEditing(u)}>
+                    <EditIcon />
+                  </IconButton>
+                }
+              >
+                <ListItemText primary={u.name} />
+              </ListItem>
+            ))}
+          </List>
+          <Typography variant="body2" color="text.secondary">
+            台帳の参照を守るため、ユーザーの削除はできません。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button startIcon={<PersonAddIcon />} onClick={() => setEditing('new')}>
+            ユーザー追加
+          </Button>
+          <Box sx={{ flex: 1 }} />
+          <Button onClick={props.onClose}>閉じる</Button>
+        </DialogActions>
+      </Dialog>
+      {editing && (
+        <UserNameDialog
+          title={editing === 'new' ? 'ユーザーを追加' : '名前を変更'}
+          initialName={editing === 'new' ? '' : editing.name}
+          existingNames={existingNames}
+          excludeName={editing === 'new' ? undefined : editing.name}
+          onClose={() => setEditing(null)}
+          onSave={(name) =>
+            editing === 'new' ? props.onAdd(name) : props.onRename(editing, name)
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -732,6 +852,11 @@ export default function App() {
   const [itemDialog, setItemDialog] = useState<Item | 'new' | null>(null);
   const [eventDialogOpen, setEventDialogOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
+  const [userManageOpen, setUserManageOpen] = useState(false);
+  const [userNameDialog, setUserNameDialog] = useState<{
+    target: UserInfo | null;
+    selectAfter: boolean;
+  } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const isTablet = useMediaQuery('(min-width:900px)');
 
@@ -762,10 +887,31 @@ export default function App() {
   };
 
   const { mode, user, eventId } = selection;
-  const users = mode ? MODES[mode].users : [];
+  // 両モードを購読しておく（モード選択画面のユーザー表示と初期化のため）
+  const makuUsers = getUsers('maku');
+  const yakiriUsers = getUsers('yakiri');
+  const usersState =
+    mode === 'maku' ? makuUsers : mode === 'yakiri' ? yakiriUsers : { users: [], loaded: false };
+  const savedUserNames = usersState.users.map((u) => u.name);
   const eventsState = mode ? getEvents(mode) : { events: [], loaded: false };
   const currentEvent = eventsState.events.find((e) => e.id === eventId) ?? null;
   const eventData = eventId ? getEventData(eventId) : { items: [], entries: [], loaded: false };
+  // 集計・精算・各種選択肢は「保存済みユーザー ∪ 台帳/頒布物に現れる名前」で行い、
+  // 改名伝播漏れや旧名エントリがあっても金額が消えないようにする
+  const users = collectUserNames(savedUserNames, eventData.items, eventData.entries);
+  const dialogUsers = user && !users.includes(user) ? [...users, user] : users;
+
+  // 他端末で自分が改名されていたら、保存済み選択を新名へ追随させる
+  useEffect(() => {
+    if (!mode || !user || !usersState.loaded) return;
+    if (savedUserNames.includes(user)) return;
+    const renamed = usersState.users.find((u) => (u.previousNames ?? []).includes(user));
+    if (renamed) {
+      setSelection({ mode, user: renamed.name, eventId });
+      setSnackbar(`ユーザー名が「${renamed.name}」に変更されました`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, user, eventId, usersState.loaded, JSON.stringify(usersState.users)]);
   const agg = useMemo(
     () => aggregate(eventData.entries, users),
     // eventData は毎レンダー新しい参照になるため entries の中身で判定する
@@ -801,6 +947,37 @@ export default function App() {
     if (qty <= 0) delete next[itemId];
     else next[itemId] = qty;
     setCart(next);
+  };
+
+  const addUser = async (name: string, selectAfter: boolean) => {
+    if (!mode) return;
+    const now = Date.now();
+    const info: UserInfo = {
+      id: newId(),
+      name,
+      sortOrder: usersState.users.reduce((m, u) => Math.max(m, u.sortOrder), -1) + 1,
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: user ?? name,
+    };
+    writeUser(mode, info);
+    setSnackbar(`ユーザー「${name}」を追加しました`);
+    if (selectAfter) {
+      setSelection({ mode, user: name, eventId: selection.eventId });
+      setSetupStep(currentEvent ? null : 'event');
+    }
+  };
+
+  const renameUser = async (target: UserInfo, newName: string) => {
+    if (!mode) return;
+    const actor = user === target.name ? newName : user ?? newName;
+    const { rewritten } = await renameUserInStore(mode, target, newName, actor);
+    if (user === target.name) {
+      setSelection({ mode, user: newName, eventId });
+    }
+    setSnackbar(
+      `「${target.name}」を「${newName}」に変更しました（関連記録${rewritten}件を更新）`,
+    );
   };
 
   const createEvent = (name: string, date: string, copyFromId: string | null) => {
@@ -864,9 +1041,11 @@ export default function App() {
                   }}
                 >
                   <CardContent>
-                    <Typography variant="h6">{MODES[m].label}</Typography>
+                    <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{MODES[m].label}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {MODES[m].users.join('、')}
+                      {(m === 'maku' ? makuUsers : yakiriUsers).users
+                        .map((u) => u.name)
+                        .join('、')}
                     </Typography>
                   </CardContent>
                 </CardActionArea>
@@ -877,30 +1056,53 @@ export default function App() {
       )}
       {effectiveStep === 'user' && mode && (
         <>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
             {MODES[mode].label}モード — ユーザーを選択
           </Typography>
           <Stack spacing={1}>
-            {MODES[mode].users.map((u) => (
-              <Button
-                key={u}
-                variant={u === user ? 'contained' : 'outlined'}
-                size="large"
-                onClick={() => {
-                  setSelection({ mode, user: u, eventId: selection.eventId });
-                  setSetupStep(currentEvent ? null : 'event');
-                }}
-              >
-                {u}
-              </Button>
+            {usersState.users.map((u) => (
+              <Stack key={u.id} direction="row" spacing={1} alignItems="stretch">
+                <Button
+                  variant={u.name === user ? 'contained' : 'outlined'}
+                  size="large"
+                  sx={{ flex: 1 }}
+                  onClick={() => {
+                    setSelection({ mode, user: u.name, eventId: selection.eventId });
+                    setSetupStep(currentEvent ? null : 'event');
+                  }}
+                >
+                  {u.name}
+                </Button>
+                <Tooltip title="名前を変更">
+                  <IconButton
+                    aria-label={`${u.name} の名前を変更`}
+                    onClick={() => setUserNameDialog({ target: u, selectAfter: false })}
+                  >
+                    <EditIcon />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
             ))}
+            {!usersState.loaded && (
+              <Typography variant="body2" color="text.secondary">
+                ユーザー一覧を読み込み中…（オフライン時は前回の内容を表示します）
+              </Typography>
+            )}
+            <Button
+              variant="outlined"
+              color="secondary"
+              startIcon={<PersonAddIcon />}
+              onClick={() => setUserNameDialog({ target: null, selectAfter: true })}
+            >
+              ユーザー追加
+            </Button>
             <Button onClick={() => setSetupStep('mode')}>モード選択に戻る</Button>
           </Stack>
         </>
       )}
       {effectiveStep === 'event' && mode && user && (
         <>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
             {MODES[mode].label}モード / {user} — イベントを選択
           </Typography>
           {!eventsState.loaded && eventsState.events.length === 0 ? (
@@ -1005,6 +1207,16 @@ export default function App() {
             onClick={() => setSetupStep('mode')}
             color="secondary"
             size="small"
+            sx={{
+              height: 'auto',
+              maxWidth: { xs: '72vw', sm: 'none' },
+              '& .MuiChip-label': {
+                whiteSpace: 'normal',
+                overflowWrap: 'anywhere',
+                py: 0.5,
+                lineHeight: 1.3,
+              },
+            }}
           />
           <Chip label={user ?? ''} onClick={() => setSetupStep('user')} size="small" />
           <Chip
@@ -1012,6 +1224,11 @@ export default function App() {
             onClick={() => setSetupStep('event')}
             size="small"
           />
+          <Tooltip title="ユーザー管理（追加・名前変更）">
+            <IconButton color="inherit" onClick={() => setUserManageOpen(true)}>
+              <ManageAccountsIcon />
+            </IconButton>
+          </Tooltip>
           <Box sx={{ flex: 1 }} />
           <Tooltip title={online ? (pending > 0 ? `未送信 ${pending}件` : '同期済み') : 'オフライン（端末に保存中）'}>
             <Chip
@@ -1388,7 +1605,7 @@ export default function App() {
       )}
       {reserveOpen && user && eventId && (
         <ReserveDialog
-          users={users}
+          users={dialogUsers}
           actor={user}
           onClose={() => setReserveOpen(false)}
           onConfirm={(e) => {
@@ -1400,7 +1617,7 @@ export default function App() {
       )}
       {withdrawOpen && user && eventId && (
         <WithdrawDialog
-          users={users}
+          users={dialogUsers}
           actor={user}
           drawer={agg.drawer}
           agg={agg}
@@ -1414,7 +1631,7 @@ export default function App() {
       )}
       {adjustOpen && user && eventId && (
         <AdjustDialog
-          users={users}
+          users={dialogUsers}
           actor={user}
           drawer={agg.drawer}
           onClose={() => setAdjustOpen(false)}
@@ -1427,7 +1644,7 @@ export default function App() {
       )}
       {itemDialog && user && eventId && (
         <ItemDialog
-          users={users}
+          users={dialogUsers}
           actor={user}
           initial={itemDialog === 'new' ? null : itemDialog}
           onClose={() => setItemDialog(null)}
@@ -1475,6 +1692,28 @@ export default function App() {
             </Button>
           </DialogActions>
         </Dialog>
+      )}
+      {userNameDialog && mode && (
+        <UserNameDialog
+          title={userNameDialog.target ? '名前を変更' : 'ユーザーを追加'}
+          initialName={userNameDialog.target?.name ?? ''}
+          existingNames={savedUserNames}
+          excludeName={userNameDialog.target?.name}
+          onClose={() => setUserNameDialog(null)}
+          onSave={(name) =>
+            userNameDialog.target
+              ? renameUser(userNameDialog.target, name)
+              : addUser(name, userNameDialog.selectAfter)
+          }
+        />
+      )}
+      {userManageOpen && mode && (
+        <UserManageDialog
+          users={usersState.users}
+          onClose={() => setUserManageOpen(false)}
+          onAdd={(name) => addUser(name, false)}
+          onRename={(u, name) => renameUser(u, name)}
+        />
       )}
       <Snackbar
         open={snackbar !== ''}

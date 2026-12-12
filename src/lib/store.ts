@@ -1,6 +1,15 @@
 import { initializeApp } from 'firebase/app';
-import { getDatabase, onValue, ref, set, type Database } from 'firebase/database';
-import { EventInfo, Item, LedgerEntry, ModeId } from './types';
+import { get, getDatabase, onValue, ref, set, type Database } from 'firebase/database';
+import { EventInfo, Item, LedgerEntry, ModeId, UserInfo } from './types';
+import {
+  normalizePreviousNames,
+  normalizeUser,
+  renameInEntry,
+  renameInEvent,
+  renameInItem,
+  seedUsers,
+  sortUsers,
+} from './users';
 
 export const isDemo =
   typeof window !== 'undefined' &&
@@ -43,6 +52,7 @@ export function subscribeStore(l: Listener): () => void {
 
 // ---------- demo data ----------
 interface DemoData {
+  users: Record<ModeId, Record<string, UserInfo>>;
   events: Record<ModeId, Record<string, EventInfo>>;
   items: Record<string, Record<string, Item>>;
   ledger: Record<string, Record<string, LedgerEntry>>;
@@ -97,7 +107,10 @@ function seedDemo(): DemoData {
       total: 2300, received: { '5000': 1 }, change: { '1000': 2, '500': 1, '100': 2 },
     },
   };
+  const seedRecord = (mode: ModeId) =>
+    Object.fromEntries(seedUsers(mode).map((u) => [u.id, u]));
   return {
+    users: { maku: seedRecord('maku'), yakiri: seedRecord('yakiri') },
     events: {
       maku: { [evMaku.id]: evMaku },
       yakiri: { [evYakiri.id]: evYakiri },
@@ -114,6 +127,13 @@ function loadDemo(): DemoData {
     const raw = localStorage.getItem(DEMO_KEY);
     if (raw) {
       demoData = JSON.parse(raw) as DemoData;
+      // 旧デモデータ（users 無し）への移行
+      if (!demoData.users) {
+        const seedRecord = (mode: ModeId) =>
+          Object.fromEntries(seedUsers(mode).map((u) => [u.id, u]));
+        demoData.users = { maku: seedRecord('maku'), yakiri: seedRecord('yakiri') };
+        saveDemo();
+      }
       return demoData;
     }
   } catch { /* ignore */ }
@@ -239,6 +259,10 @@ function mergePending<T extends { id: string }>(
 }
 
 // ---------- public API ----------
+export interface UsersState {
+  users: UserInfo[];
+  loaded: boolean;
+}
 export interface EventsState {
   events: EventInfo[];
   loaded: boolean;
@@ -250,6 +274,9 @@ export interface EventDataState {
 }
 
 // サブスクリプション状態（モジュール内に保持し、notify で再描画）
+const usersCache = new Map<ModeId, Record<string, UserInfo>>();
+const usersLoaded = new Set<ModeId>();
+const seededModes = new Set<ModeId>();
 const eventsCache = new Map<ModeId, Record<string, EventInfo>>();
 const eventsLoaded = new Set<ModeId>();
 const itemsCache = new Map<string, Record<string, Item>>();
@@ -278,6 +305,193 @@ export function ensureEventsSubscription(mode: ModeId) {
     eventsLoaded.add(mode);
     notify();
   });
+}
+
+export function ensureUsersSubscription(mode: ModeId) {
+  const key = `users:${mode}`;
+  if (activeSubs.has(key)) return;
+  activeSubs.add(key);
+  if (isDemo) {
+    usersLoaded.add(mode);
+    return;
+  }
+  const cached = cacheGet<Record<string, UserInfo>>(key);
+  if (cached) usersCache.set(mode, cached);
+  onValue(ref(getDb(), `register/modes/${mode}/users`), (snap) => {
+    const val = (snap.val() ?? {}) as Record<string, UserInfo>;
+    if (Object.keys(val).length === 0) {
+      // users ノードが無い既存DB向け初期化。決定的ID・同内容なので
+      // 複数端末が同時に書いても冪等。サーバー確認後にだけ書くことで、
+      // オフライン端末の古い初期値が改名を上書きする事故を避ける。
+      if (!seededModes.has(mode)) {
+        seededModes.add(mode);
+        for (const u of seedUsers(mode)) {
+          enqueue(`register/modes/${mode}/users/${u.id}`, u);
+        }
+      }
+    } else {
+      usersCache.set(mode, val);
+      cacheSet(key, val);
+    }
+    usersLoaded.add(mode);
+    notify();
+  }, () => {
+    usersLoaded.add(mode);
+    notify();
+  });
+}
+
+export function getUsers(mode: ModeId): UsersState {
+  ensureUsersSubscription(mode);
+  const raw = isDemo
+    ? loadDemo().users[mode]
+    : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
+  let users = sortUsers(Object.values(raw).map(normalizeUser));
+  // オフライン初回起動・初期化送信前でも選択画面が使えるようデフォルトを表示
+  if (users.length === 0) users = seedUsers(mode);
+  return { users, loaded: isDemo || usersLoaded.has(mode) };
+}
+
+export function writeUser(mode: ModeId, user: UserInfo) {
+  if (isDemo) {
+    const d = loadDemo();
+    d.users[mode][user.id] = user;
+    saveDemo();
+    notify();
+    return;
+  }
+  enqueue(`register/modes/${mode}/users/${user.id}`, user);
+}
+
+/** モードのイベント一覧を可能な限り最新で取得する（改名伝播の対象漏れ防止） */
+async function fetchEventsFresh(mode: ModeId): Promise<EventInfo[]> {
+  ensureEventsSubscription(mode);
+  if (!isDemo) {
+    try {
+      const snap = await Promise.race([
+        get(ref(getDb(), `register/modes/${mode}/events`)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('timeout')), 4000),
+        ),
+      ]);
+      const val = (snap.val() ?? {}) as Record<string, EventInfo>;
+      eventsCache.set(mode, val);
+      eventsLoaded.add(mode);
+      cacheSet(`events:${mode}`, val);
+    } catch {
+      // オフライン・タイムアウト時はキャッシュ＋未送信キューで伝播する
+    }
+  }
+  return getEvents(mode).events;
+}
+
+/** イベントの頒布物・台帳を可能な限り最新で取得する（オフライン時はキャッシュ＋未送信分） */
+async function fetchEventDataFresh(
+  eventId: string,
+): Promise<{ items: Item[]; entries: LedgerEntry[] }> {
+  ensureEventDataSubscription(eventId);
+  if (!isDemo) {
+    const withTimeout = <T,>(promise: Promise<T>): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000)),
+      ]);
+    try {
+      const [itemsSnap, ledgerSnap] = await Promise.all([
+        withTimeout(get(ref(getDb(), `register/items/${eventId}`))),
+        withTimeout(get(ref(getDb(), `register/ledger/${eventId}`))),
+      ]);
+      const items = (itemsSnap.val() ?? {}) as Record<string, Item>;
+      const ledger = (ledgerSnap.val() ?? {}) as Record<string, LedgerEntry>;
+      itemsCache.set(eventId, items);
+      ledgerCache.set(eventId, ledger);
+      cacheSet(`items:${eventId}`, items);
+      cacheSet(`ledger:${eventId}`, ledger);
+    } catch {
+      // オフライン・タイムアウト時はキャッシュ＋未送信キューで伝播する
+    }
+  }
+  const data = getEventData(eventId);
+  return { items: data.items, entries: data.entries };
+}
+
+/**
+ * ユーザー改名。ユーザー本体を書き換えたうえで、そのモードの全イベントについて
+ * 頒布物・台帳エントリ・イベント作成者内の旧名参照を新名へ書き換える書き込みを
+ * キューに積む。戻り値は書き換えたレコード数（ユーザー本体を除く）。
+ */
+export async function renameUser(
+  mode: ModeId,
+  target: UserInfo,
+  newName: string,
+  actor: string,
+): Promise<{ rewritten: number }> {
+  const oldName = target.name;
+  if (oldName === newName) return { rewritten: 0 };
+  const previousNames = [
+    ...new Set([...normalizePreviousNames(target.previousNames), oldName]),
+  ].filter((n) => n !== newName);
+  writeUser(mode, {
+    ...target,
+    name: newName,
+    previousNames,
+    updatedAt: Date.now(),
+    updatedBy: actor,
+  });
+
+  let rewritten = 0;
+  const events = await fetchEventsFresh(mode);
+  if (isDemo) {
+    const d = loadDemo();
+    for (const ev of events) {
+      const renamedEvent = renameInEvent(ev, oldName, newName);
+      if (renamedEvent) {
+        d.events[mode][ev.id] = renamedEvent;
+        rewritten++;
+      }
+      for (const item of Object.values(d.items[ev.id] ?? {})) {
+        const renamed = renameInItem(item, oldName, newName);
+        if (renamed) {
+          d.items[ev.id][item.id] = renamed;
+          rewritten++;
+        }
+      }
+      for (const entry of Object.values(d.ledger[ev.id] ?? {})) {
+        const renamed = renameInEntry(entry, oldName, newName);
+        if (renamed) {
+          d.ledger[ev.id][entry.id] = renamed;
+          rewritten++;
+        }
+      }
+    }
+    saveDemo();
+    notify();
+    return { rewritten };
+  }
+
+  for (const ev of events) {
+    const renamedEvent = renameInEvent(ev, oldName, newName);
+    if (renamedEvent) {
+      writeEvent(mode, renamedEvent);
+      rewritten++;
+    }
+    const { items, entries } = await fetchEventDataFresh(ev.id);
+    for (const item of items) {
+      const renamed = renameInItem(item, oldName, newName);
+      if (renamed) {
+        writeItem(ev.id, renamed);
+        rewritten++;
+      }
+    }
+    for (const entry of entries) {
+      const renamed = renameInEntry(entry, oldName, newName);
+      if (renamed) {
+        writeEntry(ev.id, renamed);
+        rewritten++;
+      }
+    }
+  }
+  return { rewritten };
 }
 
 export function getEvents(mode: ModeId): EventsState {
