@@ -2543,7 +2543,12 @@ export default function App() {
                         disabled={soldOut}
                         onClick={() => addToCart(item)}
                       >
-                        <span className="titem-name">{item.name}</span>
+                        <span className="titem-title">
+                          <span className="titem-name" title={item.name}>{item.name}</span>
+                          {remaining !== null && (
+                            <span className="titem-remaining">(残{Math.max(0, remaining)})</span>
+                          )}
+                        </span>
                         {soldOut && <span className="titem-soldout">完売</span>}
                         <span className="titem-price">{yen(item.price)}</span>
                       </Button>
