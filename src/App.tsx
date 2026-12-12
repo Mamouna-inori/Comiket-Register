@@ -108,11 +108,36 @@ const TIMS = {
   cyanPale: '#aae2ff',
   yellow: '#fffb3c',      // 警告
   red: '#ff5252',
-  blue: '#1e6db0',        // ボタン（平坦な青地）
+  blue: '#1e6db0',        // ボタン面（平坦な青地）
   blueHover: '#2a7dc0',
+  bluePressed: '#155a94', // 押下時の沈んだ面
   blueBorder: '#bfe3ff',
-  selectedBg: '#aef3ff',  // 選択中ボタン反転
+  // 立体ベベル（実車写真のタッチボタン: 上・左が明色、下・右が暗色）
+  bevelLight: '#cfeaff',
+  bevelLight2: '#8fcbf2',
+  bevelDark: '#082a4a',
+  bevelDark2: '#0d3d68',
+  bevelInnerLight: '#5aa7dd',
+  bevelInnerDark: '#124a7d',
+  selectedBg: '#aef3ff',  // 選択中ボタン（シアン面）
   selectedText: '#06222e',
+} as const;
+
+// TIMS タッチボタンの立体表現。グラデーションは使わず単色ベベルのみ。
+const BEVEL = {
+  borderTop: `2px solid ${TIMS.bevelLight}`,
+  borderLeft: `2px solid ${TIMS.bevelLight2}`,
+  borderBottom: `2px solid ${TIMS.bevelDark}`,
+  borderRight: `2px solid ${TIMS.bevelDark2}`,
+  boxShadow: `inset 1px 1px 0 ${TIMS.bevelInnerLight}, inset -1px -1px 0 ${TIMS.bevelInnerDark}`,
+} as const;
+// 押下時: ベベル反転＋面を暗くして沈んだ表現
+const BEVEL_PRESSED = {
+  borderTop: `2px solid ${TIMS.bevelDark}`,
+  borderLeft: `2px solid ${TIMS.bevelDark2}`,
+  borderBottom: `2px solid ${TIMS.bevelLight2}`,
+  borderRight: `2px solid ${TIMS.bevelLight}`,
+  boxShadow: `inset 1px 1px 0 ${TIMS.bevelInnerDark}, inset -1px -1px 0 ${TIMS.bevelInnerLight}`,
 } as const;
 
 // 既存コンポーネントが参照する scheme フィールドを TIMS 配色で満たす。
@@ -149,32 +174,27 @@ function timsScheme(): ColorScheme {
   };
 }
 
-const MODE_DESCRIPTIONS: Record<ModeId, string> = {
-  maku: '頒布物はイベントごとに管理します。',
-  yakiri: '頒布物一覧は関西支部と共通、台帳は支部ごとに分離します。',
-  'yakiri-kansai': '頒布物一覧は統括部と共通、台帳は支部ごとに分離します。',
-};
-
 // 画面コード（実車 TIMS の画面ID体系に寄せて割り当て）
 const SCREEN_CODES = {
-  mode: 'C00AA',     // 初期選択
+  mode: 'C00AA',     // モード選択
   user: 'D13AA',     // 駅名選択風（ユーザー選択）
-  event: 'D00AA',    // 行路選択風（イベント選択）
-  register: 'D01AB', // 運転情報画面（レジ）
-  items: 'C07AA',    // 案内設定風（頒布物設定）
-  cash: 'C08AA',     // 車両状態風（レジ金状態）
-  history: 'S00AB',  // 記録表示（履歴）
-  summary: 'D01AA',  // 精算画面（集計・精算）
+  event: 'D00AA',    // イベント選択
+  register: 'D01AB', // レジ
+  items: 'C07AA',    // 頒布物
+  cash: 'C08AA',     // レジ金
+  history: 'S00AB',  // 履歴
+  summary: 'D01AA',  // 集計・精算
 } as const;
+// タイトルは TIMS 固有文言ではなくレジアプリの用語にする（画面コードのみ残す）
 const SCREEN_TITLES = {
-  mode: '初期選択',
-  user: '乗務員選択',
-  event: '行路選択',
-  register: '運転情報',
-  items: '案内設定',
-  cash: '車両状態',
-  history: '記録表示',
-  summary: '精算画面',
+  mode: 'モード選択',
+  user: 'ユーザー選択',
+  event: 'イベント選択',
+  register: 'レジ',
+  items: '頒布物',
+  cash: 'レジ金',
+  history: '履歴',
+  summary: '集計・精算',
 } as const;
 
 // ---- TIMS 風ビープ音（WebAudio 生成、素材なし） ----
@@ -829,7 +849,7 @@ function WithdrawScreen(props: {
   agg: Aggregate;
   onClose: () => void;
   onConfirm: (e: LedgerEntry) => void;
-  /** 精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
+  /** 集計・精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
   settlement?: { target: string; counts: Counts };
 }) {
   const [target, setTarget] = useState(props.settlement?.target ?? props.actor);
@@ -1025,7 +1045,7 @@ function TransferScreen(props: {
     toEvent: EventInfo,
     note: string,
   ) => void;
-  /** 精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
+  /** 集計・精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
   settlement?: { target: string; counts: Counts };
 }) {
   const [target, setTarget] = useState(
@@ -1345,7 +1365,7 @@ export default function App() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-  // 精算画面からの配分支払い（本人へ出金／他モードへ受け渡し）
+  // 集計・集計・精算画面からの配分支払い（本人へ出金／他モードへ受け渡し）
   const [settlementPay, setSettlementPay] = useState<{
     user: string;
     counts: Counts;
@@ -1477,44 +1497,48 @@ export default function App() {
               outlined: { border: `1px solid ${TIMS.lineDim}` },
             },
           },
-          // TIMS タッチボタン: 青地・白文字・細い明色枠・矩形。
-          // 押下で沈み込み＋反転、無効は灰色。
+          // TIMS タッチボタン: 青面＋明色（上・左）／暗色（下・右）の単色ベベルで
+          // 立体感を出す。押下でベベル反転＋面が沈む。無効は灰色。
           MuiButton: {
             styleOverrides: {
               root: {
                 borderRadius: 0,
-                minHeight: 48,
+                minHeight: 44,
                 padding: '8px 16px',
                 textTransform: 'none',
-                boxShadow: 'none',
                 color: '#ffffff',
                 backgroundColor: TIMS.blue,
-                border: `1px solid ${TIMS.blueBorder}`,
-                '&:hover': { backgroundColor: TIMS.blueHover, boxShadow: 'none' },
+                ...BEVEL,
+                '&:hover': { backgroundColor: TIMS.blueHover, ...BEVEL },
                 '&:active': {
-                  backgroundColor: TIMS.selectedBg,
-                  color: TIMS.selectedText,
+                  backgroundColor: TIMS.bluePressed,
+                  color: '#ffffff',
+                  ...BEVEL_PRESSED,
                 },
                 '&.Mui-disabled': {
-                  background: '#5a6666',
+                  backgroundColor: '#5a6666',
                   color: '#aebbbb',
-                  border: `1px solid ${TIMS.lineDim}`,
+                  borderTop: '2px solid #8a9a9a',
+                  borderLeft: '2px solid #7d8d8d',
+                  borderBottom: '2px solid #39464a',
+                  borderRight: '2px solid #45555a',
+                  boxShadow: 'none',
                 },
               },
               contained: { color: '#ffffff' },
               outlined: { color: '#ffffff' },
-              text: {
-                background: 'transparent',
-                border: '1px solid transparent',
-                color: TIMS.cyanPale,
-                '&:hover': { backgroundColor: TIMS.panelLight },
-                '&:active': { background: TIMS.selectedBg, color: TIMS.selectedText },
-              },
+              text: { color: '#ffffff' },
               colorError: {
                 backgroundColor: '#a02c2c',
-                borderColor: '#ffb3ab',
+                borderTop: '2px solid #ffb3ab',
+                borderLeft: '2px solid #e88a80',
+                borderBottom: '2px solid #4a0f0f',
+                borderRight: '2px solid #661616',
+                boxShadow: 'inset 1px 1px 0 #c44a4a, inset -1px -1px 0 #7d1f1f',
+                '&:hover': { backgroundColor: '#b23838' },
+                '&:active': { backgroundColor: '#7d1f1f', ...BEVEL_PRESSED },
               },
-              sizeLarge: { minHeight: 56, fontSize: 18, padding: '10px 20px' },
+              sizeLarge: { minHeight: 48, fontSize: 16, padding: '10px 24px' },
               sizeSmall: { minHeight: 44, fontSize: 16, padding: '6px 12px' },
             },
           },
@@ -1522,9 +1546,14 @@ export default function App() {
             styleOverrides: {
               root: {
                 width: 48, height: 48, borderRadius: 0,
-                color: TIMS.cyanPale,
-                '&:hover': { backgroundColor: TIMS.panelLight },
-                '&:active': { backgroundColor: TIMS.selectedBg, color: TIMS.selectedText },
+                color: '#ffffff',
+                backgroundColor: TIMS.blue,
+                ...BEVEL,
+                '&:hover': { backgroundColor: TIMS.blueHover, ...BEVEL },
+                '&:active': { backgroundColor: TIMS.bluePressed, ...BEVEL_PRESSED },
+                '&.Mui-disabled': {
+                  backgroundColor: '#5a6666', color: '#aebbbb', boxShadow: 'none',
+                },
               },
               sizeSmall: { width: 44, height: 44 },
             },
@@ -1584,7 +1613,7 @@ export default function App() {
               },
             },
             styleOverrides: {
-              root: { minHeight: 52 },
+              root: { minHeight: 56 },
               select: { display: 'flex', alignItems: 'center' },
               icon: { color: TIMS.cyanPale },
             },
@@ -1593,7 +1622,7 @@ export default function App() {
           MuiOutlinedInput: {
             styleOverrides: {
               root: {
-                borderRadius: 0, minHeight: 52,
+                borderRadius: 0, minHeight: 56,
                 backgroundColor: '#101818', color: TIMS.cyanPale,
                 '& .MuiOutlinedInput-notchedOutline': { borderColor: TIMS.line },
                 '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff' },
@@ -1620,7 +1649,7 @@ export default function App() {
           MuiList: { styleOverrides: { root: { padding: 0 } } },
           MuiListItem: {
             styleOverrides: {
-              root: { minHeight: 56, paddingLeft: 12, paddingRight: 12 },
+              root: { minHeight: 48, padding: '8px 16px' },
             },
           },
           MuiListItemText: {
@@ -1633,7 +1662,7 @@ export default function App() {
             styleOverrides: {
               root: {
                 '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0 },
-                '&:active': { backgroundColor: TIMS.selectedBg },
+                '&:active': { backgroundColor: TIMS.panelDark },
               },
             },
           },
@@ -1898,10 +1927,9 @@ export default function App() {
   ];
   const renderSetup = () => (
     <Box sx={{ maxWidth: 960, mx: 'auto', px: { xs: 1.5, sm: 2.5 }, py: 2 }}>
-      {isDemo && <Alert severity="warning" sx={{ mb: 2 }}>デモモード（本番DBには接続しません）</Alert>}
+      {isDemo && <Alert severity="warning" sx={{ mb: 2 }}>デモモード</Alert>}
       {effectiveStep === 'mode' && (
         <>
-          <Typography variant="h6" gutterBottom sx={{ color: TIMS.green }}>動作モードを選択</Typography>
           <Grid container spacing={2}>
             {(Object.keys(MODES) as ModeId[]).map((m) => {
               const selected = m === mode;
@@ -1912,8 +1940,7 @@ export default function App() {
                     sx={{
                       height: '100%',
                       borderRadius: 0,
-                      borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
-                      borderWidth: selected ? 2 : 1,
+                      ...(selected ? BEVEL_PRESSED : BEVEL),
                       backgroundColor: selected
                         ? TIMS.panelDark
                         : scheme.surfaceContainerLow,
@@ -1938,12 +1965,6 @@ export default function App() {
                         >
                           {MODES[m].label}
                         </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                          {MODE_DESCRIPTIONS[m]}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                          {usersByMode[m].users.map((u) => u.name).join(' / ')}
-                        </Typography>
                       </CardContent>
                     </CardActionArea>
                   </Card>
@@ -1955,13 +1976,7 @@ export default function App() {
       )}
       {effectiveStep === 'user' && mode && (
         <>
-          <Typography variant="h6" sx={{ overflowWrap: 'anywhere', color: TIMS.green }}>
-            ユーザーを選択
-          </Typography>
-          <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-            {MODES[mode].label}
-          </Typography>
-          <Grid container spacing={2} sx={{ mt: 1 }}>
+          <Grid container spacing={2}>
             {usersState.users.map((u) => {
               const selected = u.name === user;
               return (
@@ -1972,8 +1987,7 @@ export default function App() {
                       position: 'relative',
                       height: '100%',
                       borderRadius: 0,
-                      borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
-                      borderWidth: selected ? 2 : 1,
+                      ...(selected ? BEVEL_PRESSED : BEVEL),
                       backgroundColor: selected
                         ? TIMS.panelDark
                         : scheme.surfaceContainerLow,
@@ -2034,7 +2048,7 @@ export default function App() {
           </Grid>
           {!usersState.loaded && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              ユーザー一覧を読み込み中…（オフライン時は前回の内容を表示します）
+              読み込み中…
             </Typography>
           )}
           <Button
@@ -2048,15 +2062,11 @@ export default function App() {
       )}
       {effectiveStep === 'event' && mode && user && (
         <>
-          <Typography variant="h6" sx={{ color: TIMS.green }}>イベントを選択</Typography>
-          <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-            {MODES[mode].label} / {user}
-          </Typography>
           {!eventsState.loaded && eventsState.events.length === 0 ? (
             <Stack alignItems="center" sx={{ py: 4 }}>
               <CircularProgress />
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                読み込み中…（オフライン時はキャッシュを表示します）
+                読み込み中…
               </Typography>
             </Stack>
           ) : (
@@ -2070,8 +2080,7 @@ export default function App() {
                       variant="outlined"
                       sx={{
                         borderRadius: 0,
-                        borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
-                        borderWidth: selected ? 2 : 1,
+                        ...(selected ? BEVEL_PRESSED : BEVEL),
                         backgroundColor: selected
                           ? TIMS.panelDark
                           : scheme.surfaceContainerLow,
@@ -2092,7 +2101,7 @@ export default function App() {
                             {ev.name}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {ev.date} / 作成: {ev.createdBy}
+                            {ev.date}
                           </Typography>
                         </CardContent>
                       </CardActionArea>
@@ -2100,7 +2109,7 @@ export default function App() {
                   );
                 })}
                 {eventsState.events.length === 0 && (
-                  <Alert severity="info">イベントがまだありません。作成してください。</Alert>
+                  <Alert severity="info">イベントがありません</Alert>
                 )}
               </Stack>
               <Button
@@ -2111,7 +2120,7 @@ export default function App() {
                 onClick={() => setEventScreenOpen(true)}
                 sx={{ mt: 3 }}
               >
-                新しいイベントを作成
+                イベントを作成
               </Button>
               <Button
                 startIcon={<ArrowBackIcon />}
@@ -2184,18 +2193,17 @@ export default function App() {
     </Paper>
   );
 
-  // 下部メニュー: TIMS の青いメニューボタン列
-  const navItems: { id: TabId; label: string; tims: string }[] = [
-    { id: 'register', label: 'レジ', tims: '運転情報' },
-    { id: 'items', label: '頒布物', tims: '案内設定' },
-    { id: 'cash', label: 'レジ金', tims: '車両状態' },
-    { id: 'history', label: '履歴', tims: '記録表示' },
-    { id: 'summary', label: '集計・精算', tims: '精算画面' },
+  // 下部メニュー: 青い立体ボタンの列
+  const navItems: { id: TabId; label: string }[] = [
+    { id: 'register', label: 'レジ' },
+    { id: 'items', label: '頒布物' },
+    { id: 'cash', label: 'レジ金' },
+    { id: 'history', label: '履歴' },
+    { id: 'summary', label: '集計・精算' },
   ];
-  const timsMenuButton = (opts: {
+  const menuButton = (opts: {
     key: string;
-    top: string;
-    bottom: string;
+    label: string;
     active: boolean;
     disabled?: boolean;
     onClick: () => void;
@@ -2208,15 +2216,13 @@ export default function App() {
       sx={{
         flex: 1,
         minWidth: 0,
-        minHeight: 60,
+        minHeight: 56,
         display: 'flex',
-        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: '1px',
         px: 0.5,
         borderRadius: 0,
-        border: `1px solid ${opts.active ? '#ffffff' : TIMS.blueBorder}`,
+        ...(opts.active ? BEVEL_PRESSED : BEVEL),
         color: opts.disabled ? '#8a9a9a' : opts.active ? TIMS.selectedText : '#ffffff',
         backgroundColor: opts.disabled
           ? '#3a4545'
@@ -2225,19 +2231,11 @@ export default function App() {
             : TIMS.blue,
         '&:active': opts.disabled
           ? {}
-          : { backgroundColor: TIMS.selectedBg, color: TIMS.selectedText },
+          : { backgroundColor: TIMS.bluePressed, color: '#ffffff', ...BEVEL_PRESSED },
       }}
     >
       <Typography sx={{ fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-        {opts.top}
-      </Typography>
-      <Typography
-        sx={{
-          fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap',
-          color: opts.active ? TIMS.selectedText : TIMS.cyanPale,
-        }}
-      >
-        {opts.bottom}
+        {opts.label}
       </Typography>
     </ButtonBase>
   );
@@ -2258,10 +2256,9 @@ export default function App() {
     >
       {effectiveStep
         ? setupSteps.map((st) =>
-            timsMenuButton({
+            menuButton({
               key: st.id ?? '',
-              top: SCREEN_TITLES[st.id as 'mode' | 'user' | 'event'],
-              bottom: SCREEN_CODES[st.id as 'mode' | 'user' | 'event'],
+              label: st.label,
               active: effectiveStep === st.id,
               disabled:
                 (st.id === 'user' && !mode) || (st.id === 'event' && (!mode || !user)),
@@ -2269,10 +2266,9 @@ export default function App() {
             }),
           )
         : navItems.map((item) =>
-            timsMenuButton({
+            menuButton({
               key: item.id,
-              top: item.tims,
-              bottom: item.label,
+              label: item.label,
               active: tab === item.id,
               onClick: () => setTab(item.id),
             }),
@@ -2994,7 +2990,7 @@ export default function App() {
           overflow: 'hidden',
         }}
       >
-        {/* 上部ステータスバー（黒地・モード/ユーザー/イベント・時刻・初期選択） */}
+        {/* 上部ステータスバー（黒地・モード/ユーザー/イベント・時刻・モード選択） */}
         <Box
           sx={{
             flexShrink: 0,
@@ -3009,7 +3005,7 @@ export default function App() {
         >
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.green, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              TIMS{isDemo ? '（デモ）' : ''}　{mode ? MODES[mode].label : 'コミケレジ'}
+              コミケレジ{isDemo ? '（デモ）' : ''}　{mode ? MODES[mode].label : ''}
             </Typography>
             <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.cyan, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {user ?? '----'}{currentEvent ? `　${currentEvent.name} ${currentEvent.date}` : ''}
@@ -3032,7 +3028,7 @@ export default function App() {
               onClick={() => setSetupStep('mode')}
               sx={{ minHeight: 44, px: 1.25, fontSize: 14, lineHeight: 1.15 }}
             >
-              初期
+              モード
               <br />
               選択
             </Button>
