@@ -14,7 +14,7 @@
 html,body{margin:0;padding:0}
 body{
   background:var(--bezel); color:var(--text); font-family:var(--font);
-  font-size:16px; line-height:1.5; min-height:100dvh;
+  font-size:16px; line-height:1.35; min-height:100dvh;
   font-variant-numeric:tabular-nums;
   -webkit-tap-highlight-color:transparent; overscroll-behavior:none;
   -webkit-font-smoothing:none; text-rendering:optimizeSpeed;
@@ -26,7 +26,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 /* ---- TIMS タッチボタン（立体ベベル） ---- */
 .tbtn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  min-height:48px;padding:8px 16px;border-radius:0;text-align:center;
+  min-height:44px;padding:5px 14px;border-radius:0;text-align:center;
   color:#fff;background:var(--blue);line-height:1.25;overflow-wrap:anywhere;
   border-top:2px solid #fff;border-left:2px solid #b7c2d4;
   border-bottom:2px solid #1e3c3c;border-right:2px solid #31556a;
@@ -57,21 +57,21 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 }
 .tbtn-error:hover{background:#ff403c}
 .tbtn-error:active{background:#ff403c}
-.tbtn-small{min-height:44px;padding:6px 12px}
-.tbtn-large{min-height:56px;padding:10px 24px}
+.tbtn-small{min-height:40px;padding:4px 10px}
+.tbtn-large{min-height:48px;padding:6px 20px}
 .tbtn-full{width:100%}
-.ticon-btn{min-width:48px;height:48px;padding:0 8px;flex-shrink:0}
-.ticon-btn.tbtn-small{min-width:44px;height:44px;padding:0 4px}
+.ticon-btn{min-width:36px;height:36px;padding:0 6px;flex-shrink:0}
+.ticon-btn.tbtn-small{min-width:36px;height:36px;padding:0 2px}
 
 /* ---- 面・カード・リスト ---- */
 .tpaper{background:#000;border:1px solid var(--line);border-radius:0}
 .tcard{background:#000;border:1px solid var(--line);border-radius:0}
 .tcard-action{display:block;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;min-height:44px}
 .tcard-action:active{background:var(--panel-dark)}
-.tcard-content{padding:16px}
+.tcard-content{padding:10px}
 .tlist{list-style:none;margin:0;padding:0;background:#000;color:#fff}
 .tlist-item{
-  display:flex;align-items:center;gap:8px;min-height:48px;padding:8px 16px;
+  display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px;
   border-bottom:1px solid var(--line);
 }
 .tlist-item:last-child{border-bottom:0}
@@ -81,7 +81,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 
 /* ---- 表示帯（旧Alert） ---- */
 .talert{
-  display:flex;align-items:center;gap:12px;padding:10px 12px;
+  display:flex;align-items:center;gap:8px;padding:6px 8px;
   background:var(--display);border:1px solid var(--line);color:var(--text);
 }
 .talert-info{border-color:var(--cyan);color:var(--cyan-pale)}
@@ -92,20 +92,20 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 
 /* ---- 入力欄（黒地シアン文字の表示器風） ---- */
 .tfield{display:block;width:100%}
-.tfield-label{display:block;color:var(--text-dim);margin-bottom:4px}
+.tfield-label{display:block;color:var(--text-dim);margin-bottom:2px;font-size:14px;line-height:1.25}
 .tfield-input{
-  display:block;width:100%;min-height:56px;padding:12px;border-radius:0;
+  display:block;width:100%;min-height:44px;padding:8px 10px;border-radius:0;
   background:var(--display);color:#fff;
   border:1px solid var(--line);outline:none;
 }
-.tfield-input:focus{border:2px solid var(--cyan);padding:11px}
+.tfield-input:focus{border:2px solid var(--cyan);padding:7px 9px}
 .tfield-input:disabled{color:#98a4b8}
 .tfield-error .tfield-input{border-color:var(--red)}
 .tfield-helper{color:var(--red);margin-top:4px}
-.tfield-small .tfield-input{min-height:48px;padding:8px 12px}
-.tfield-small .tfield-input:focus{padding:7px 11px}
-.tfield-standard .tfield-input{min-height:44px;padding:6px 8px;text-align:center}
-.tselect-btn{width:100%;justify-content:space-between;min-height:56px;text-align:left}
+.tfield-small .tfield-input{min-height:40px;padding:6px 10px}
+.tfield-small .tfield-input:focus{padding:5px 9px}
+.tfield-standard .tfield-input{min-height:36px;padding:4px 4px;text-align:center}
+.tselect-btn{width:100%;justify-content:space-between;min-height:44px;text-align:left}
 
 /* ---- 全画面選択（旧Selectドロップダウン） ---- */
 .tselect-screen{
@@ -114,7 +114,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 }
 .tselect-screen-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .tselect-item{
-  display:flex;align-items:center;width:100%;min-height:56px;padding:8px 16px;
+  display:flex;align-items:center;width:100%;min-height:48px;padding:6px 12px;
   background:#000;color:var(--text);text-align:left;overflow-wrap:anywhere;
   border:0;border-bottom:1px solid var(--line);
 }
@@ -134,7 +134,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tswitch-thumb{width:22px;height:28px;background:#d6d6d9}
 .tswitch-on{justify-content:flex-end;border-color:var(--green)}
 .tswitch-on .tswitch-thumb{background:var(--green)}
-.tform-label{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.tform-label{display:inline-flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
 
 /* ---- グリッド ---- */
 .tgrid{display:flex;flex-wrap:wrap}
@@ -187,7 +187,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 /* ---- 操作ボタン段（下部帯の上） ---- */
 .toperation-row{
   flex-shrink:0;display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;
-  padding:8px;
+  justify-content:flex-end;padding:6px 8px;
 }
 
 /* 画面タイトル平体化（exe: titleLabel Zoom=(2,1)、フォント18の横2倍） */
@@ -195,7 +195,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   transform:scaleX(2);transform-origin:left center;white-space:nowrap}
 
 /* 右上「初期選択」（exe上部帯右端の2行ボタン） */
-.tinitial-btn{width:52px;min-height:52px;padding:2px 1px;flex-shrink:0;line-height:1.15}
+.tinitial-btn{width:56px;min-height:54px;padding:2px 1px;flex-shrink:0;line-height:1.15}
 .tinitial-btn span{display:block}
 
 /* 遷移待ちの凹み表示中は点滅アニメーションより凹みを優先 */
@@ -207,7 +207,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .ttable-wrap{background:#000;border:1px solid var(--line);overflow-x:auto}
 table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font-size:16px}
 .ttable th,.ttable td{
-  border:1px solid var(--line);padding:2px 6px;height:28px;
+  border:1px solid var(--line);padding:1px 6px;height:24px;
   text-align:left;vertical-align:middle;overflow-wrap:anywhere;
 }
 .ttable th{color:#fff;font-weight:normal;white-space:nowrap}
@@ -217,10 +217,45 @@ table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font
 .ttable tr.tselected td{background:var(--selected-bg);color:var(--selected-text)}
 .ttable .tdim{color:var(--text-dim)}
 .ttable .tneg{color:var(--red)}
-.trow{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 8px;
+.trow{display:flex;align-items:center;gap:6px;min-height:40px;padding:2px 8px;
   background:#000;border-bottom:1px solid var(--line)}
 .trow:last-child{border-bottom:0}
 .tlist-head{
-  display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 16px;
+  display:flex;align-items:center;gap:8px;min-height:24px;padding:1px 10px;
   background:#000;color:#fff;border-bottom:1px solid var(--line);
+}
+
+/* ---- 固定画面レイアウト（画面全体スクロールを避け、一覧だけ内部スクロール） ---- */
+.tscreen-fill{height:100%;min-height:0;display:flex;flex-direction:column}
+.tscroll-area{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.tlist-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.tcompact-stack{display:flex;flex-direction:column;gap:8px;min-height:0}
+/* ---- 上部帯（exe TopPanel 800x63: 左=時刻等3行270x58、中央=灰色パネル176x20x2段、
+   右=初期選択95x55 @x700、区切り線1x63 @x272） ---- */
+.ttop-band{
+  flex-shrink:0;background:#000;display:flex;align-items:stretch;gap:0;
+  height:calc(63px + env(safe-area-inset-top));
+  padding-top:env(safe-area-inset-top);
+}
+.ttop-info{flex:1;min-width:0;padding:3px 4px 3px 10px;display:flex;flex-direction:column;justify-content:center}
+.ttop-row{display:flex;align-items:baseline;gap:8px;height:18px;line-height:18px;white-space:nowrap;overflow:hidden}
+.ttop-label{color:#fff;flex-shrink:0}
+.ttop-value{color:#fff;overflow:hidden;text-overflow:ellipsis}
+.ttop-value-cyan{color:var(--cyan)}
+.ttop-panels{
+  width:92px;flex-shrink:0;border-left:1px solid var(--line-dim);
+  display:flex;flex-direction:column;justify-content:center;gap:5px;padding:4px 6px;
+}
+.ttop-panel{
+  height:20px;background:#475555;color:#fff;font-size:13px;line-height:20px;
+  padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.ttop-initial{
+  flex-shrink:0;border-left:1px solid var(--line-dim);
+  display:flex;align-items:center;padding:4px 5px;
+}
+@media (max-width:379px){.ttop-panels{display:none}}
+@media (min-width:900px){
+  .ttop-info{max-width:340px}
+  .ttop-panels{width:176px;margin-left:auto}
 }
