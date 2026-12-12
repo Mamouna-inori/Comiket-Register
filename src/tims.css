@@ -119,11 +119,14 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tfield-standard .tfield-input{min-height:36px;padding:4px 4px;text-align:center}
 .tselect-btn{width:100%;justify-content:space-between;min-height:44px;text-align:left}
 
-/* ---- 全画面選択（旧Selectドロップダウン。シェル内: 上部帯63と下部黒帯の間） ---- */
+/* ---- 全画面選択（旧Selectドロップダウン） ----
+   配置基準は本文域全体を包む .tscan-wrap（position:relative）。
+   上部帯・下部黒帯はラッパーの外なので inset:0 で本文域
+   （タイトル行〜操作段）を完全に覆う。以前の top:63px/bottom:76px は
+   シェル基準の値で、走査ラッパー導入後は上下にずれて元の画面が
+   二重に見えていた。 */
 .tselect-screen{
-  position:absolute;left:0;right:0;z-index:100;background:var(--bg);
-  top:calc(63px + env(safe-area-inset-top));
-  bottom:calc(76px + env(safe-area-inset-bottom));
+  position:absolute;inset:0;z-index:100;background:var(--bg);
   display:flex;flex-direction:column;
 }
 .tselect-title-row{
@@ -141,7 +144,6 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   .tselect-item{height:64px}
 }
 @media (min-width:900px){
-  .tselect-screen{bottom:calc(84px + env(safe-area-inset-bottom))}
   .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
   .tselect-title-row{gap:32px;padding:2px 24px}
 }
@@ -577,7 +579,7 @@ table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
   display:flex;flex-direction:column;
 }
 .tscan-overlay{
-  position:absolute;inset:0;z-index:20;pointer-events:none;overflow:hidden;
+  position:absolute;inset:0;z-index:200;pointer-events:none;overflow:hidden;
   background:var(--bg);
   animation:tscan-reveal 100ms steps(16,end) forwards;
 }
@@ -586,7 +588,7 @@ table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
   from{clip-path:inset(0 0 0 0)}
   to{clip-path:inset(100% 0 0 0)}
 }
-  to{top:100%}
-}
 @media (prefers-reduced-motion: reduce){
-  .tscan-overlay,}
+  .tscan-overlay{display:none}
+}
+
