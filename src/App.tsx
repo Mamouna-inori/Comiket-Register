@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AddIcon, Alert, Box, Button, ButtonBase, Card, CardActionArea,
+  AddIcon, Alert, Box, Button, Card, CardActionArea,
   CardContent, Checkbox, CircularProgress, Divider, EditIcon, FormControl,
   FormControlLabel, Grid, IconButton, InputLabel, List, ListItem, ListItemText,
-  DeleteIcon, DownloadIcon, ManageAccountsIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
-  ScreenLockPortraitIcon, Select, ShoppingCartIcon, Stack, Switch, TextField,
+  DeleteIcon, DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
+  Select, ShoppingCartIcon, Stack, Switch, TextField,
   Tooltip, Typography, VolumeOffIcon, VolumeUpIcon, useMediaQuery,
 } from './ui';
 import './tims.css';
@@ -52,42 +52,43 @@ import { collectUserNames, unionNames, validateUserName } from './lib/users';
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const SOUND_KEY = 'comiket-register-sound-v1';
 const BRIGHTNESS_KEY = 'comiket-register-brightness-v1';
-const BRIGHTNESS_LEVELS = [1, 0.8, 0.6];
+// exe: 明るさは4→3→2→1→0→4の5段階（HSL輝度+段階/45）。CSS filterで近似
+const BRIGHTNESS_LEVELS = [1, 0.94, 0.89, 0.83, 0.78];
 
 // ---- E233系 TIMS モニタ再現デザイン ----
-// 実車写真（運転情報画面 D01AB）と行先表示器シミュレーターの TIMS 設定画面を
-// 参考に、レイアウト・配色のみを自前実装で再現する（素材・コードの流用なし）。
-// 黒い上部・下部帯／セージグレー緑地／ティール青の立体ボタン／
-// 選択中は淡黄色面／緑の画面タイトルが基本構成（exe操作動画準拠）。グラデーション・装飾なし。
+// exe逆解析（IL定数・パレット・描画メソッド）と操作動画を参考に、
+// レイアウト・配色・挙動のみを自前実装で再現する（素材・コードの流用なし）。
+// グラデーション・装飾なし。解析メモ: tims-research/exe-analysis.md
 const TIMS = {
-  bezel: '#050505',
-  header: '#000000',
-  bg: '#6e8a7a',          // 画面地（exe動画のセージグレー緑）
-  panel: '#5d7a6a',       // パネル面
-  panelDark: '#4c6859',   // 暗いパネル
-  panelLight: '#7d9888',
-  line: '#d7e6dc',        // 罫線
-  lineDim: '#a9c2b2',
-  text: '#ffffff',
-  textDim: '#eef6f0',
-  green: '#35e065',       // 画面タイトル・正常表示
-  cyan: '#54f0e0',        // 強調
-  cyanPale: '#c8fff4',
-  yellow: '#fffb3c',      // 警告
-  red: '#e5392a',
-  blue: '#2f93ad',        // ボタン面（ティール青）
-  blueHover: '#3aa5bf',
-  bluePressed: '#22748c', // 押下時の沈んだ面
-  blueBorder: '#e8fbff',
-  // 立体ベベル（上・左が明色、下・右が暗色）
-  bevelLight: '#e8fbff',
-  bevelLight2: '#a8dcea',
-  bevelDark: '#0b3d4a',
-  bevelDark2: '#14586b',
-  bevelInnerLight: '#6fc3d6',
-  bevelInnerDark: '#1a6a82',
-  selectedBg: '#f5e98c',  // 選択中ボタン（淡黄色面）
-  selectedText: '#333a1a',
+  // exe逆解析値: Monitor.TIMSColorsパレット索引に明るさ既定4（HSL輝度+4/45）を適用した表示色
+  bezel: '#000000',
+  header: '#000000',      // 索引0（黒は明るさ変換なし）
+  bg: '#5b6862',          // 索引229 画面地
+  panel: '#475555',       // 索引228 パネル・表示域（TIMSControl既定）
+  panelDark: '#373f46',   // 索引227
+  panelLight: '#98a4b8',  // 索引253
+  line: '#d6d6d9',        // 索引232 罫線・既定文字
+  lineDim: '#98a4b8',     // 索引253
+  text: '#ffffff',        // 索引215
+  textDim: '#d6d6d9',     // 索引232
+  green: '#a9fcc3',       // 索引195 画面タイトル
+  cyan: '#41fbff',        // 索引185 強調
+  cyanPale: '#aae2ff',    // 索引161
+  yellow: '#fffb3c',      // 索引210 警告・強調
+  red: '#ff403c',         // 索引30 エラー帯
+  blue: '#365e79',        // 索引252 ボタン面（DrawNormal）
+  blueHover: '#365e79',
+  bluePressed: '#31556a', // 索引246
+  blueBorder: '#ffffff',
+  // 立体ベベル（DrawNormal配列: 215/250/217/253/246/227/226）
+  bevelLight: '#ffffff',
+  bevelLight2: '#b7c2d4',
+  bevelDark: '#1e3c3c',
+  bevelDark2: '#31556a',
+  bevelInnerLight: '#98a4b8',
+  bevelInnerDark: '#373f46',
+  selectedBg: '#fff6c3',  // 索引240 選択中（DrawNormalChecked）
+  selectedText: '#000000',// 索引0
 } as const;
 
 // TIMS タッチボタンの立体表現。グラデーションは使わず単色ベベルのみ。
@@ -123,19 +124,19 @@ interface ColorScheme {
 
 function timsScheme(): ColorScheme {
   return {
-    primary: TIMS.cyan, onPrimary: '#04222e',
+    primary: TIMS.cyan, onPrimary: '#000000',
     primaryContainer: TIMS.panelDark, onPrimaryContainer: '#ffffff',
-    secondary: TIMS.cyan, onSecondary: '#04222e',
-    secondaryContainer: '#1a6a82', onSecondaryContainer: '#e8fbff',
-    tertiary: TIMS.yellow, onTertiary: '#2e2a00',
-    tertiaryContainer: '#5c5600', onTertiaryContainer: '#fffed0',
-    error: '#ff8a80', onError: '#2e0000',
-    errorContainer: '#6e1414', onErrorContainer: '#ffe3e0',
+    secondary: TIMS.cyan, onSecondary: '#000000',
+    secondaryContainer: '#31556a', onSecondaryContainer: '#ffffff',
+    tertiary: TIMS.yellow, onTertiary: '#000000',
+    tertiaryContainer: '#78783c', onTertiaryContainer: '#fff6c3',
+    error: '#ff403c', onError: '#ffffff',
+    errorContainer: '#ff403c', onErrorContainer: '#ffffff',
     surface: TIMS.bg, onSurface: TIMS.text,
     surfaceVariant: TIMS.panel, onSurfaceVariant: TIMS.textDim,
     outline: TIMS.line, outlineVariant: TIMS.lineDim,
-    surfaceContainerLowest: '#101818', surfaceContainerLow: TIMS.panel,
-    surfaceContainer: TIMS.panel, surfaceContainerHigh: '#74907f',
+    surfaceContainerLowest: '#000000', surfaceContainerLow: TIMS.panel,
+    surfaceContainer: TIMS.panel, surfaceContainerHigh: '#5b6862',
     surfaceContainerHighest: TIMS.panelLight,
     inverseSurface: '#000000', inverseOnSurface: '#ffffff', inversePrimary: TIMS.cyan,
   };
@@ -143,17 +144,19 @@ function timsScheme(): ColorScheme {
 
 // 画面コード（実車 TIMS の画面ID体系に寄せて割り当て）
 const SCREEN_CODES = {
-  mode: 'C00AA',     // モード選択
+  menu: 'C00AA',     // 機能一覧（exeの車掌メニュー画面）
+  mode: 'S00AB',     // モード選択（exeの初期選択画面）
   user: 'D13AA',     // 駅名選択風（ユーザー選択）
   event: 'D00AA',    // イベント選択
   register: 'D01AB', // レジ
   items: 'C07AA',    // 頒布物
   cash: 'C08AA',     // レジ金
-  history: 'S00AB',  // 履歴
+  history: 'S00AA',  // 履歴
   summary: 'D01AA',  // 集計・精算
 } as const;
 // タイトルは TIMS 固有文言ではなくレジアプリの用語にする（画面コードのみ残す）
 const SCREEN_TITLES = {
+  menu: 'メニュー',
   mode: 'モード選択',
   user: 'ユーザー選択',
   event: 'イベント選択',
@@ -166,14 +169,14 @@ const SCREEN_TITLES = {
 
 // ---- TIMS 風ビープ音（WebAudio 生成、素材なし） ----
 let audioCtx: AudioContext | null = null;
-function beep(freq = 2093, ms = 55, delayMs = 0) {
+function beep(freq = 2900, ms = 100, delayMs = 0) {
   try {
     audioCtx ??= new AudioContext();
     if (audioCtx.state === 'suspended') void audioCtx.resume();
     const t0 = audioCtx.currentTime + delayMs / 1000;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    osc.type = 'square';
+    osc.type = 'sine';
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(0.04, t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
@@ -183,8 +186,8 @@ function beep(freq = 2093, ms = 55, delayMs = 0) {
   } catch { /* 音が出せない環境では無視 */ }
 }
 function confirmBeep() {
-  beep(1568, 70);
-  beep(2093, 110, 90);
+  // exeのalert音も2900Hzで長め（0.2）
+  beep(2900, 200);
 }
 
 
@@ -299,9 +302,7 @@ function ScreenTitleRow(props: { code: string; title: string }) {
       }}
     >
       <Typography sx={{ fontSize: 16, color: '#ffffff' }}>{props.code}</Typography>
-      <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green, overflowWrap: 'anywhere' }}>
-        {props.title}
-      </Typography>
+      <span className="ttitle">{props.title}</span>
     </Box>
   );
 }
@@ -1301,7 +1302,7 @@ function EventScreen(props: {
 // ---------------- 本体 ----------------
 
 type SetupStep = 'mode' | 'user' | 'event' | null;
-type TabId = 'register' | 'items' | 'cash' | 'history' | 'summary';
+type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary';
 
 export default function App() {
   useStoreTick();
@@ -1321,11 +1322,13 @@ export default function App() {
   });
   const [selection, setSelectionState] = useState<Selection>(loadSelection);
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
+  // メニュー画面から選択画面へ入った場合、「戻る」でメニューへ戻る
+  const [setupFromMenu, setSetupFromMenu] = useState(false);
   // 選択画面はタップで選択状態（淡黄色）になり、下部帯の「次へ」で確定する（exe挙動）
   const [pendingMode, setPendingMode] = useState<ModeId | null>(null);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [pendingEvent, setPendingEvent] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>('register');
+  const [tab, setTab] = useState<TabId>('menu');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
   const [wakeLock, setWakeLock] = useState(false);
@@ -1369,13 +1372,8 @@ export default function App() {
     setBrightnessIdx(next);
     try { localStorage.setItem(BRIGHTNESS_KEY, String(next)); } catch { /* ignore */ }
   };
-  // 点滅を見せてから遷移する（短く。連打・高速操作は妨げない）
-  const navTimer = useRef<number | null>(null);
-  const blinkThen = (fn: () => void) => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
-    if (navTimer.current !== null) window.clearTimeout(navTimer.current);
-    navTimer.current = window.setTimeout(() => { navTimer.current = null; fn(); }, 260);
-  };
+  // exe挙動: 遷移ボタン自体は点滅せず即遷移。点滅するのは選択時の「次へ/設定」のみ
+  const blinkThen = (fn: () => void) => { fn(); };
 
   const toggleSound = () => {
     const next = !soundOn;
@@ -1606,7 +1604,7 @@ export default function App() {
                     sx={{
                       height: '100%',
                       borderRadius: 0,
-                      ...BEVEL,
+                      ...(selected ? BEVEL_PRESSED : BEVEL),
                       backgroundColor: selected
                         ? TIMS.selectedBg
                         : TIMS.blue,
@@ -1646,7 +1644,7 @@ export default function App() {
                       position: 'relative',
                       height: '100%',
                       borderRadius: 0,
-                      ...BEVEL,
+                      ...(selected ? BEVEL_PRESSED : BEVEL),
                       backgroundColor: selected
                         ? TIMS.selectedBg
                         : TIMS.blue,
@@ -1707,6 +1705,9 @@ export default function App() {
               読み込み中…
             </Typography>
           )}
+          <Button size="large" fullWidth onClick={() => setUserManageOpen(true)} sx={{ mt: 3 }}>
+            ユーザー管理
+          </Button>
         </>
       )}
       {effectiveStep === 'event' && mode && user && (
@@ -1729,7 +1730,7 @@ export default function App() {
                       variant="outlined"
                       sx={{
                         borderRadius: 0,
-                        ...BEVEL,
+                        ...(selected ? BEVEL_PRESSED : BEVEL),
                         backgroundColor: selected
                           ? TIMS.selectedBg
                           : TIMS.blue,
@@ -1833,52 +1834,6 @@ export default function App() {
     </Paper>
   );
 
-  // 下部メニュー: 青い立体ボタンの列
-  const navItems: { id: TabId; label: string }[] = [
-    { id: 'register', label: 'レジ' },
-    { id: 'items', label: '頒布物' },
-    { id: 'cash', label: 'レジ金' },
-    { id: 'history', label: '履歴' },
-    { id: 'summary', label: '集計・精算' },
-  ];
-  const menuButton = (opts: {
-    key: string;
-    label: string;
-    active: boolean;
-    disabled?: boolean;
-    onClick: () => void;
-  }) => (
-    <ButtonBase
-      key={opts.key}
-      onClick={opts.onClick}
-      disabled={opts.disabled}
-      aria-current={opts.active ? 'page' : undefined}
-      sx={{
-        flex: 1,
-        minWidth: 0,
-        minHeight: 56,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        px: 0.5,
-        borderRadius: 0,
-        ...BEVEL,
-        color: opts.disabled ? '#aebbbb' : opts.active ? TIMS.selectedText : '#ffffff',
-        backgroundColor: opts.disabled
-          ? '#5a6666'
-          : opts.active
-            ? TIMS.selectedBg
-            : TIMS.blue,
-        '&:active': opts.disabled
-          ? {}
-          : { backgroundColor: TIMS.bluePressed, color: '#ffffff', ...BEVEL_PRESSED },
-      }}
-    >
-      <Typography sx={{ fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-        {opts.label}
-      </Typography>
-    </ButtonBase>
-  );
   const confirmSetup = () => {
     if (effectiveStep === 'mode' && pendingMode) {
       if (pendingMode !== mode) {
@@ -1895,52 +1850,52 @@ export default function App() {
       if (pendingEvent !== eventId) setCart({});
       setSelection({ mode, user, eventId: pendingEvent });
       setSetupStep(null);
+      setSetupFromMenu(false);
+      // exe動線: 初期選択→メニュー画面。セットアップ完了後は機能一覧へ
+      setTab('menu');
     }
   };
   const setupNextDisabled =
     (effectiveStep === 'mode' && !pendingMode) ||
     (effectiveStep === 'user' && !pendingUser) ||
     (effectiveStep === 'event' && !pendingEvent);
+  const setupComplete = Boolean(mode && user && currentEvent);
   const setupBack = () => {
-    if (effectiveStep === 'user') setSetupStep('mode');
+    // メニュー画面から入った選択画面は「戻る」でメニューへ帰る
+    if (setupFromMenu && setupComplete && (effectiveStep === 'mode' || effectiveStep === 'event')) {
+      setSetupStep(null);
+      setSetupFromMenu(false);
+      setTab('menu');
+    }
+    else if (effectiveStep === 'user') setSetupStep('mode');
     else if (effectiveStep === 'event') setSetupStep('user');
-    else if (effectiveStep === 'mode' && mode && user && currentEvent) setSetupStep(null);
+    else if (effectiveStep === 'mode' && setupComplete) { setSetupStep(null); setTab('menu'); }
   };
   const setupBackDisabled =
-    effectiveStep === 'mode' && !(mode && user && currentEvent);
-  // 操作ボタン段（最下部黒帯の上）: タブ切替／戻る・次へ
-  const renderOperationRow = () => (
-    <Box component="nav" aria-label="操作" className="toperation-row">
-      {effectiveStep ? (
-        <>
-          <Box sx={{ flex: 1 }} />
-          <Button
-            onClick={() => blinkThen(setupBack)}
-            disabled={setupBackDisabled}
-            sx={{ minHeight: 56, minWidth: 105 }}
-          >
-            戻る
-          </Button>
-          <Button
-            onClick={() => blinkThen(confirmSetup)}
-            disabled={setupNextDisabled}
-            sx={{ minHeight: 56, minWidth: 105 }}
-          >
-            次へ
-          </Button>
-        </>
-      ) : (
-        navItems.map((item) =>
-          menuButton({
-            key: item.id,
-            label: item.label,
-            active: tab === item.id,
-            onClick: () => blinkThen(() => setTab(item.id)),
-          }),
-        )
-      )}
-    </Box>
-  );
+    effectiveStep === 'mode' && !setupComplete;
+  // 操作ボタン段（最下部黒帯の上）: 選択画面の戻る/次へ のみ。
+  // 機能遷移はタブ列ではなくメニュー画面（C00AA）のボタン格子で行う。
+  const renderOperationRow = () =>
+    effectiveStep ? (
+      <Box component="nav" aria-label="操作" className="toperation-row">
+        <Box sx={{ flex: 1 }} />
+        <Button
+          onClick={() => blinkThen(setupBack)}
+          disabled={setupBackDisabled}
+          sx={{ minHeight: 56, minWidth: 105 }}
+        >
+          戻る
+        </Button>
+        <Button
+          className={setupNextDisabled ? undefined : 'tbtn-set-blink'}
+          onClick={() => blinkThen(confirmSetup)}
+          disabled={setupNextDisabled}
+          sx={{ minHeight: 56, minWidth: 105 }}
+        >
+          次へ
+        </Button>
+      </Box>
+    ) : null;
 
   // 最下部黒帯（exe BottomPanel 800x101: 左ボタン90x65、中央表示域286x20×3行、
   // 右に音量・明るさ36x72）。ここはボタン2個＋エラー表示＋音/明るさのみ。
@@ -1956,9 +1911,15 @@ export default function App() {
     <Box component="footer" aria-label="下部帯" className="tbottom-band">
       <Button
         className="tbottom-btn"
-        disabled={subScreenOpen || effectiveStep === 'mode'}
-        aria-current={effectiveStep === 'mode' ? 'page' : undefined}
-        onClick={() => blinkThen(() => setSetupStep('mode'))}
+        disabled={subScreenOpen || !setupComplete}
+        aria-current={!effectiveStep && tab === 'menu' ? 'page' : undefined}
+        onClick={() =>
+          blinkThen(() => {
+            setSetupStep(null);
+            setSetupFromMenu(false);
+            setTab('menu');
+          })
+        }
       >
         メニュー
       </Button>
@@ -1995,11 +1956,22 @@ export default function App() {
         </Box>
       </Box>
       <Button
-        className="tbottom-small"
+        className={soundOn ? 'tbottom-toggle tbottom-toggle-on' : 'tbottom-toggle'}
         aria-label={soundOn ? '操作音を切る' : '操作音を入れる'}
+        aria-pressed={soundOn}
         onClick={toggleSound}
       >
         {soundOn ? '音ON' : '音OFF'}
+      </Button>
+      <Button
+        className={wakeLock ? 'tbottom-toggle tbottom-toggle-on' : 'tbottom-toggle'}
+        aria-label={wakeLock ? '画面消灯防止を切る' : '画面消灯防止を入れる'}
+        aria-pressed={wakeLock}
+        onClick={() => setWakeLock(!wakeLock)}
+      >
+        消灯防止
+        <br />
+        {wakeLock ? 'ON' : 'OFF'}
       </Button>
       <Button
         className="tbottom-small"
@@ -2013,35 +1985,6 @@ export default function App() {
 
   const renderMain = () => (
     <Box>
-      <Box
-        sx={{
-          position: 'sticky', top: 0, zIndex: 10,
-          backgroundColor: '#000000',
-          px: 1.5, py: 1,
-          display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap',
-        }}
-      >
-          <Button size="small" onClick={() => setSetupStep('mode')}
-            sx={{ textAlign: 'left', overflowWrap: 'anywhere' }}>
-            {mode ? MODES[mode].label : ''}
-          </Button>
-          <Button size="small" onClick={() => setSetupStep('user')}>{user ?? ''}</Button>
-          <Button size="small" onClick={() => setSetupStep('event')}>
-            {currentEvent ? `${currentEvent.name} ${currentEvent.date}` : ''}
-          </Button>
-          <Tooltip title="ユーザー管理（追加・名前変更）">
-            <IconButton color="inherit" onClick={() => setUserManageOpen(true)}>
-              <ManageAccountsIcon />
-            </IconButton>
-          </Tooltip>
-          <Box sx={{ flex: 1 }} />
-          <Tooltip title={wakeLock ? '画面消灯防止 ON' : '画面消灯防止 OFF'}>
-            <IconButton color="inherit" onClick={() => setWakeLock(!wakeLock)}>
-              <ScreenLockPortraitIcon color={wakeLock ? 'primary' : 'inherit'} />
-            </IconButton>
-          </Tooltip>
-      </Box>
-
       <Box sx={{ maxWidth: 1180, mx: 'auto', px: { xs: 1.5, sm: 2.5 }, py: 2, pb: tab === 'register' && cartCount > 0 && !isTablet ? 12 : 3 }}>
         {isDemo && (
           <Alert
@@ -2056,13 +1999,45 @@ export default function App() {
           <Alert severity="info" sx={{ mb: 2 }}>データを読み込み中…（キャッシュがあれば表示しています）</Alert>
         )}
 
+        {tab === 'menu' && (
+          // 機能一覧（exe C00AA 車掌メニュー: 240x65ボタンの格子）
+          <Grid container spacing={2} sx={{ mt: 1 }}>
+            {([
+              { label: 'レジ', onClick: () => setTab('register') },
+              { label: '頒布物', onClick: () => setTab('items') },
+              { label: 'レジ金', onClick: () => setTab('cash') },
+              { label: '履歴', onClick: () => setTab('history') },
+              { label: '集計・精算', onClick: () => setTab('summary') },
+              { label: 'ユーザー管理', onClick: () => setUserManageOpen(true) },
+              {
+                label: 'イベント選択',
+                onClick: () => { setSetupFromMenu(true); setSetupStep('event'); },
+              },
+              {
+                label: 'モード選択',
+                onClick: () => { setSetupFromMenu(true); setSetupStep('mode'); },
+              },
+            ] as { label: string; onClick: () => void }[]).map((item) => (
+              <Grid key={item.label} size={{ xs: 6, md: 4 }}>
+                <Button
+                  fullWidth
+                  onClick={() => blinkThen(item.onClick)}
+                  sx={{ minHeight: 72, fontSize: 16, letterSpacing: '0.2em' }}
+                >
+                  {item.label}
+                </Button>
+              </Grid>
+            ))}
+          </Grid>
+        )}
+
         {tab === 'register' && (
           <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
               {visibleItems.filter((i) => !i.archived).length === 0 ? (
                 <Alert severity="info">
-                  頒布物が登録されていません。「頒布物」タブから登録してください。
+                  頒布物が登録されていません。メニューの「頒布物」から登録してください。
                 </Alert>
               ) : (
                 <Grid container spacing={1.5}>
@@ -2466,10 +2441,10 @@ export default function App() {
           startIcon={<ShoppingCartIcon />}
           onClick={() => setCheckoutOpen(true)}
           sx={{
-            // 下部メニューの上に配置
+            // 最下部黒帯の上に配置
             position: 'fixed',
             right: 16,
-            bottom: 'calc(168px + env(safe-area-inset-bottom))',
+            bottom: 'calc(96px + env(safe-area-inset-bottom))',
             zIndex: 1100,
             height: 56,
             borderRadius: 0,
@@ -2720,7 +2695,7 @@ export default function App() {
           filter: `brightness(${BRIGHTNESS_LEVELS[brightnessIdx]})`,
         }}
       >
-        {/* 上部ステータスバー（黒地・モード/ユーザー/イベント・時刻・モード選択） */}
+        {/* 上部ステータスバー（黒地・表示のみ。ボタンは置かない） */}
         <Box
           sx={{
             flexShrink: 0,
@@ -2752,17 +2727,6 @@ export default function App() {
               {pad2(now.getHours())}:{pad2(now.getMinutes())}:{pad2(now.getSeconds())}
             </Typography>
           </Box>
-          <Box sx={{ textAlign: 'center', flexShrink: 0 }}>
-            <Button
-              size="small"
-              onClick={() => setSetupStep('mode')}
-              sx={{ minHeight: 44, px: 1.25, fontSize: 14, lineHeight: 1.15 }}
-            >
-              モード
-              <br />
-              選択
-            </Button>
-          </Box>
         </Box>
         {/* 画面タイトル行（画面コード＋緑タイトル＋同期状態）。サブ画面は自前の行を持つ */}
         {!subScreenOpen && (
@@ -2777,9 +2741,7 @@ export default function App() {
           <Typography sx={{ fontSize: 16, color: '#ffffff' }}>
             {SCREEN_CODES[screenKey]}
           </Typography>
-          <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green }}>
-            {SCREEN_TITLES[screenKey]}
-          </Typography>
+          <span className="ttitle">{SCREEN_TITLES[screenKey]}</span>
         </Box>
         )}
         {/* 本文領域（サブ画面は全画面遷移） */}

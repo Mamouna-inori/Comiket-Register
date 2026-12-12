@@ -2,15 +2,12 @@
 // 見た目は tims.css の単色ベベルボタン・スレート地・黒帯で構成する。
 import React, { useState } from 'react';
 
-/** 押したボタンを短く点滅させる（TIMSの_Blink挙動）。遷移は妨げない */
-export function blinkButton(el: HTMLElement | null) {
-  if (!el) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  el.classList.remove('tbtn-blink');
-  void el.offsetWidth;
-  el.classList.add('tbtn-blink');
-  window.setTimeout(() => el.classList.remove('tbtn-blink'), 500);
-}
+/**
+ * exeの_Blinkは押下ボタン自体の点滅ではない。選択肢を押すと設定ボタン
+ * （次へ/設定）がBlink状態になり、400msタイマーで白⇔青に点滅し続ける。
+ * ここでは互換のため何もしない（点滅は .tbtn-set-blink クラスで付ける）。
+ */
+export function blinkButton(_el: HTMLElement | null) { /* exe挙動に合わせ無効 */ }
 
 type Sx = Record<string, unknown>;
 
@@ -22,14 +19,14 @@ const SPACE_KEYS: Record<string, string[]> = {
   gap: ['gap'], rowGap: ['rowGap'], columnGap: ['columnGap'],
 };
 const COLOR_ALIASES: Record<string, string> = {
-  'text.primary': '#ffffff', 'text.secondary': '#eef6f0',
-  'error.main': '#ff8a80', error: '#ff8a80',
+  'text.primary': '#ffffff', 'text.secondary': '#d6d6d9',
+  'error.main': '#ff403c', error: '#ff403c',
   'warning.main': '#fffb3c', warning: '#fffb3c',
-  'success.main': '#35e065', success: '#35e065',
-  'info.main': '#54f0e0', info: '#54f0e0',
-  'primary.main': '#54f0e0', primary: '#54f0e0',
-  'secondary.main': '#54f0e0', secondary: '#54f0e0',
-  divider: '#a9c2b2', inherit: 'inherit',
+  'success.main': '#a9fcc3', success: '#a9fcc3',
+  'info.main': '#41fbff', info: '#41fbff',
+  'primary.main': '#41fbff', primary: '#41fbff',
+  'secondary.main': '#41fbff', secondary: '#41fbff',
+  divider: '#98a4b8', inherit: 'inherit',
 };
 
 function resolveResponsive(v: unknown): unknown {
@@ -482,9 +479,7 @@ export function Select(
             padding: '4px 12px', borderBottom: '1px solid var(--line-dim)',
           }}
         >
-          <span style={{ fontSize: 32, lineHeight: 1.25, color: 'var(--green)' }}>
-            {props.label ?? '選択'}
-          </span>
+          <span className="ttitle">{props.label ?? '選択'}</span>
         </div>
         <div className="tselect-screen-body">
           {items.map((i) => (
@@ -493,7 +488,7 @@ export function Select(
               type="button"
               className={['tselect-item', i.value === pending ? 'tselect-item-selected' : ''].join(' ')}
               aria-pressed={i.value === pending}
-              onClick={(e) => { blinkButton(e.currentTarget); setPending(i.value); }}
+              onClick={() => setPending(i.value)}
             >
               {i.label}
             </button>
@@ -505,7 +500,7 @@ export function Select(
           </button>
           <button
             type="button"
-            className="tbtn"
+            className={pending === null ? "tbtn" : "tbtn tbtn-set-blink"}
             disabled={pending === null}
             onClick={() => {
               setOpen(false);

@@ -1,13 +1,13 @@
-/* E233系 TIMS モニタ再現（自前CSS）。exe操作動画のセージグレー緑地・ティールボタン・淡黄色の選択表示・黒帯・
-   青ベベルボタン・緑タイトル・シアン強調を単色のみで構成。グラデーションなし。 */
+/* E233系 TIMS モニタ再現（自前CSS）。配色はexe逆解析値: Monitor.TIMSColorsパレットに
+   明るさ既定値4（HSL輝度+4/45）を適用した表示色。グラデーションなし。 */
 :root{
-  --bezel:#050505; --header:#000; --bg:#6e8a7a; --panel:#5d7a6a;
-  --panel-dark:#4c6859; --panel-light:#7d9888; --display:#101818;
-  --line:#d7e6dc; --line-dim:#a9c2b2; --text:#fff; --text-dim:#eef6f0;
-  --green:#35e065; --cyan:#54f0e0; --cyan-pale:#c8fff4;
-  --yellow:#fffb3c; --red:#ff8a80;
-  --blue:#2f93ad; --blue-hover:#3aa5bf; --blue-pressed:#22748c;
-  --selected-bg:#f5e98c; --selected-text:#333a1a;
+  --bezel:#000; --header:#000; --bg:#5b6862; --panel:#475555;
+  --panel-dark:#373f46; --panel-light:#98a4b8; --display:#000;
+  --line:#d6d6d9; --line-dim:#98a4b8; --text:#fff; --text-dim:#d6d6d9;
+  --green:#a9fcc3; --cyan:#41fbff; --cyan-pale:#aae2ff;
+  --yellow:#fffb3c; --red:#ff403c;
+  --blue:#365e79; --blue-hover:#365e79; --blue-pressed:#31556a;
+  --selected-bg:#fff6c3; --selected-text:#000;
   --font:"MS Gothic","ＭＳ ゴシック","DotGothic16","Hiragino Kaku Gothic ProN",sans-serif;
 }
 *{box-sizing:border-box}
@@ -28,31 +28,31 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-height:48px;padding:8px 16px;border-radius:0;text-align:center;
   color:#fff;background:var(--blue);line-height:1.25;overflow-wrap:anywhere;
-  border-top:2px solid #e8fbff;border-left:2px solid #a8dcea;
-  border-bottom:2px solid #0b3d4a;border-right:2px solid #14586b;
-  box-shadow:inset 1px 1px 0 #6fc3d6,inset -1px -1px 0 #1a6a82;
+  border-top:2px solid #fff;border-left:2px solid #b7c2d4;
+  border-bottom:2px solid #1e3c3c;border-right:2px solid #31556a;
+  box-shadow:inset 1px 1px 0 #98a4b8,inset -1px -1px 0 #373f46;
 }
 .tbtn:hover{background:var(--blue-hover)}
 .tbtn:active,.tbtn.tbtn-selected{
   background:var(--blue-pressed);
-  border-top:2px solid #0b3d4a;border-left:2px solid #14586b;
-  border-bottom:2px solid #a8dcea;border-right:2px solid #e8fbff;
-  box-shadow:inset 1px 1px 0 #1a6a82,inset -1px -1px 0 #6fc3d6;
+  border-top:2px solid #1e3c3c;border-left:2px solid #31556a;
+  border-bottom:2px solid #b7c2d4;border-right:2px solid #fff;
+  box-shadow:inset 1px 1px 0 #373f46,inset -1px -1px 0 #98a4b8;
 }
 .tbtn.tbtn-selected{background:var(--selected-bg);color:var(--selected-text)}
 .tbtn:disabled{
-  background:#5a6666;color:#aebbbb;cursor:default;box-shadow:none;
-  border-top:2px solid #8a9a9a;border-left:2px solid #7d8d8d;
-  border-bottom:2px solid #39464a;border-right:2px solid #45555a;
+  background:#98a4b8;color:#475555;cursor:default;box-shadow:none;
+  border-top:2px solid #d6d6d9;border-left:2px solid #b7c2d4;
+  border-bottom:2px solid #373f46;border-right:2px solid #475555;
 }
 .tbtn-error{
-  background:#a02c2c;
-  border-top:2px solid #ffb3ab;border-left:2px solid #e88a80;
-  border-bottom:2px solid #4a0f0f;border-right:2px solid #661616;
-  box-shadow:inset 1px 1px 0 #c44a4a,inset -1px -1px 0 #7d1f1f;
+  background:#ff403c;
+  border-top:2px solid #fff;border-left:2px solid #ffb3ab;
+  border-bottom:2px solid #1e3c3c;border-right:2px solid #31556a;
+  box-shadow:inset 1px 1px 0 #98a4b8,inset -1px -1px 0 #373f46;
 }
-.tbtn-error:hover{background:#b23838}
-.tbtn-error:active{background:#7d1f1f}
+.tbtn-error:hover{background:#ff403c}
+.tbtn-error:active{background:#ff403c}
 .tbtn-small{min-height:44px;padding:6px 12px}
 .tbtn-large{min-height:56px;padding:10px 24px}
 .tbtn-full{width:100%}
@@ -80,8 +80,8 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   background:var(--display);border:1px solid var(--line);color:var(--text);
 }
 .talert-info{border-color:var(--cyan);color:var(--cyan-pale)}
-.talert-warning{background:#e5392a;border-color:#e5392a;color:#fff}
-.talert-error{background:#e5392a;border-color:#e5392a;color:#fff}
+.talert-warning{background:#ff403c;border-color:#ff403c;color:#fff}
+.talert-error{background:#ff403c;border-color:#ff403c;color:#fff}
 .talert-success{border-color:var(--green);color:var(--green)}
 .talert-body{flex:1;min-width:0}
 
@@ -94,7 +94,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   border:1px solid var(--line);outline:none;
 }
 .tfield-input:focus{border:2px solid var(--cyan);padding:11px}
-.tfield-input:disabled{color:#8a9a9a}
+.tfield-input:disabled{color:#98a4b8}
 .tfield-error .tfield-input{border-color:var(--red)}
 .tfield-helper{color:var(--red);margin-top:4px}
 .tfield-small .tfield-input{min-height:48px;padding:8px 12px}
@@ -114,7 +114,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   border:0;border-bottom:1px solid var(--line-dim);
 }
 .tselect-item:active{background:var(--panel-dark)}
-.tselect-item-selected{background:var(--selected-bg);color:var(--selected-text)}
+.tselect-item-selected{background:var(--selected-bg);color:var(--selected-text);box-shadow:inset 2px 2px 0 #1e3c3c,inset -2px -2px 0 #fff}
 
 /* ---- チェック・スイッチ（矩形） ---- */
 .tcheck{
@@ -126,7 +126,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   display:inline-flex;align-items:center;width:56px;height:36px;flex-shrink:0;
   background:var(--display);border:1px solid var(--line);padding:2px;
 }
-.tswitch-thumb{width:22px;height:28px;background:#c8d6d6}
+.tswitch-thumb{width:22px;height:28px;background:#d6d6d9}
 .tswitch-on{justify-content:flex-end;border-color:var(--green)}
 .tswitch-on .tswitch-thumb{background:var(--green)}
 .tform-label{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
@@ -146,13 +146,13 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 @keyframes tspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.tprogress{animation:none}}
 
-/* ---- ボタン点滅（TIMSButtonの_Blink相当。押下で淡黄色と面色を切替） ---- */
-@keyframes tbtn-blink{
-  0%,49%{background:var(--selected-bg);color:var(--selected-text)}
+/* ---- 設定ボタン点滅（exe: 選択でsetButton.Blink=1、400msタイマーで白面/青文字⇔青面/白文字） ---- */
+@keyframes tbtn-set-blink{
+  0%,49%{background:#fff;color:#4141ff}
   50%,100%{background:var(--blue);color:#fff}
 }
-.tbtn-blink{animation:tbtn-blink 0.24s steps(1) 2}
-@media (prefers-reduced-motion:reduce){.tbtn-blink{animation:none}}
+.tbtn-set-blink{animation:tbtn-set-blink 0.8s steps(1) infinite}
+@media (prefers-reduced-motion:reduce){.tbtn-set-blink{animation:none;background:#fff;color:#4141ff}}
 
 /* ---- 最下部黒帯（exe BottomPanel 800x101 の比率） ---- */
 .tbottom-band{
@@ -162,17 +162,26 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 }
 .tbottom-btn{width:72px;min-height:64px;padding:4px 2px;flex-shrink:0}
 .tbottom-small{width:44px;min-height:64px;padding:4px 2px;flex-shrink:0}
+.tbottom-toggle{width:64px;min-height:64px;padding:4px 2px;flex-shrink:0;line-height:1.2}
+.tbottom-toggle-on{background:var(--selected-bg);color:var(--selected-text);
+  border-top:2px solid #1e3c3c;border-left:2px solid #31556a;
+  border-bottom:2px solid #b7c2d4;border-right:2px solid #fff;
+  box-shadow:inset 1px 1px 0 #373f46,inset -1px -1px 0 #98a4b8}
 .tmsg-area{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;justify-content:center}
 .tmsg-row{
   min-height:20px;padding:0 6px;display:flex;align-items:center;
-  background:#7d9888;color:#10201a;font-size:16px;line-height:1.25;
+  background:#475555;color:#fff;font-size:16px;line-height:1.25;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.tmsg-row-warn{color:#5c4a00}
-.tmsg-row-error{background:#e5392a;color:#fff}
-.tmsg-row-ok{color:#0b3d2a}
+.tmsg-row-warn{color:var(--yellow)}
+.tmsg-row-error{background:#ff403c;color:#fff}
+.tmsg-row-ok{color:var(--green)}
 /* ---- 操作ボタン段（下部帯の上） ---- */
 .toperation-row{
   flex-shrink:0;display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;
   padding:8px;
 }
+
+/* 画面タイトル平体化（exe: titleLabel Zoom=(2,1)、フォント18の横2倍） */
+.ttitle{display:inline-block;font-size:16px;line-height:1.25;color:var(--green);
+  transform:scaleX(2);transform-origin:left center;white-space:nowrap}
