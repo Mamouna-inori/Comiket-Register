@@ -762,7 +762,7 @@ export const DownloadIcon = (p: { sx?: Sx }) => <Glyph text="↓" sx={p.sx} />;
  * 「前画面/次画面」で送る。ページ表示は n/m。
  */
 export interface Pager {
-  ref: React.RefObject<HTMLDivElement | null>;
+  ref: React.RefCallback<HTMLDivElement>;
   page: number;
   pageCount: number;
   pageSize: number;
@@ -786,11 +786,13 @@ export function usePager(
     reservedHeight?: number;
   },
 ): Pager {
-  const ref = useRef<HTMLDivElement | null>(null);
+  // callback ref: 条件付きマウントでも実測が始まり、注記・警告の出現で
+  // 一覧域が縮んだ場合もResizeObserverが追随して1ページ行数を減らす
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const ref = React.useCallback((node: HTMLDivElement | null) => setEl(node), []);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [page, setPageState] = useState(0);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const measure = () => {
       const r = el.getBoundingClientRect();
@@ -804,7 +806,7 @@ export function usePager(
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [el]);
   const gap = opts?.gap ?? 0;
   const columns =
     typeof opts?.columns === 'function'

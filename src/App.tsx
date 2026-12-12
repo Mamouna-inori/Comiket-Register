@@ -243,7 +243,7 @@ function FullScreen(props: {
 
   if (confirmDiscard) {
     return (
-      <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <Box sx={{ height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <ScreenTitleRow code="C07CB" title="入力破棄確認" />
         <ScreenBody>
           <Typography>入力途中の内容があります。破棄して戻りますか？</Typography>
@@ -257,7 +257,7 @@ function FullScreen(props: {
   }
   return (
     <Box
-      sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+      sx={{ height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
       onChangeCapture={() => setDirty(true)}
       onClickCapture={(e: React.MouseEvent) => {
         const btn = (e.target as HTMLElement).closest('button');
@@ -1527,6 +1527,25 @@ type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary';
 
 export default function App() {
   useStoreTick();
+  // シェル高さはvisualViewport実測に固定する。100dvhだけだとAndroidの
+  // スタンドアロンPWAでナビバー分まで含み、下部黒帯が画面下にはみ出す。
+  // 注記・警告の有無で全体高さが変わらないよう、本文域だけが縮む構造にする。
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const apply = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${h}px`);
+    };
+    apply();
+    vv?.addEventListener('resize', apply);
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    return () => {
+      vv?.removeEventListener('resize', apply);
+      window.removeEventListener('resize', apply);
+      window.removeEventListener('orientationchange', apply);
+    };
+  }, []);
   const [soundOn, setSoundOn] = useState(() => {
     try {
       const saved = localStorage.getItem(SOUND_KEY);
@@ -2273,8 +2292,8 @@ export default function App() {
 
 
   const renderMain = () => (
-    <Box sx={{ height: '100%', minHeight: 0 }}>
-      <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 1180, mx: 'auto', px: 1, py: 1 }}>
+    <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 1180, mx: 'auto', px: 1, py: 1 }}>
         {isDemo && (
           <Alert
             severity="warning"
@@ -2286,6 +2305,7 @@ export default function App() {
         )}
         {tab === 'menu' && (
           // 機能一覧（exe C00AA 車掌メニュー: 240x65ボタンの格子）
+          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Grid container spacing={1}>
             {([
               { label: 'レジ', onClick: () => setTab('register') },
@@ -2310,6 +2330,7 @@ export default function App() {
               </Grid>
             ))}
           </Grid>
+          </Box>
         )}
 
         {tab === 'register' && (
@@ -2419,7 +2440,7 @@ export default function App() {
 
         {tab === 'cash' && (
           <Stack spacing={1} className="tcash-layout" sx={{ flex: 1, minHeight: 0 }}>
-            <Paper variant="outlined" sx={{ p: 1, flexShrink: 0 }}>
+            <Paper variant="outlined" sx={{ p: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto' }}>
               <Typography variant="h6" sx={{ mb: 0.5 }}>レジ金 — 合計 {yen(agg.drawerTotal)}</Typography>
               <div className="ttable-wrap">
                 <table className="ttable">
@@ -3041,8 +3062,8 @@ export default function App() {
   const screenKey = effectiveStep ?? tab;
   const renderShell = () => (
     <Box
+      className="tapp-shell"
       sx={{
-        height: '100dvh',
         backgroundColor: TIMS.bezel,
         p: { xs: 0, sm: 1.5 },
         display: 'flex',
@@ -3050,8 +3071,10 @@ export default function App() {
       }}
     >
       <Box
+        className="tapp-panel"
         sx={{
           flex: 1,
+          minWidth: 0,
           maxWidth: { xs: '100%', sm: 1180 },
           display: 'flex',
           flexDirection: 'column',
@@ -3133,7 +3156,7 @@ export default function App() {
         )}
         {/* 本文領域（サブ画面は全画面遷移） */}
         {subScreenOpen ? (
-          <Box sx={{ flex: 1, minHeight: 0 }}>{renderSubScreen()}</Box>
+          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>{renderSubScreen()}</Box>
         ) : (
           <>
             <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>

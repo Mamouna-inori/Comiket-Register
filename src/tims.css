@@ -11,10 +11,11 @@
   --font:"MS Gothic","ＭＳ ゴシック","DotGothic16","Hiragino Kaku Gothic ProN",sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
+html,body{margin:0;padding:0;height:100%}
+#root{height:100%}
 body{
   background:var(--bezel); color:var(--text); font-family:var(--font);
-  font-size:16px; line-height:1.35; min-height:100dvh;
+  font-size:16px; line-height:1.35; height:100dvh; overflow:hidden;
   font-variant-numeric:tabular-nums;
   -webkit-tap-highlight-color:transparent; overscroll-behavior:none;
   -webkit-font-smoothing:none; text-rendering:optimizeSpeed;
@@ -91,7 +92,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 }
 .tscreen-note b{color:#fff}
 .talert{
-  display:flex;align-items:center;gap:8px;padding:6px 8px;
+  flex-shrink:0;display:flex;align-items:center;gap:8px;padding:6px 8px;
   background:#000;border:1px solid var(--line);color:#fff;
 }
 /* info帯は残さない方針だが、使われた場合も水色注記として見えるようにする */
@@ -287,7 +288,17 @@ table.tchange-table{font-size:20px}
   background:#000;color:#fff;border-bottom:1px solid var(--line);
 }
 
-/* ---- 固定画面レイアウト（画面全体スクロールを避け、一覧だけ内部スクロール） ---- */
+/* ---- 固定画面レイアウト（画面全体スクロールを避け、一覧だけ内部スクロール） ----
+   シェル高さはvisualViewport実測値（--app-height）を優先する。Androidの
+   スタンドアロンPWAでは100dvhがナビバー分まで含んで下部黒帯が画面外に
+   はみ出すため。注記・警告・エラーはflex-shrink:0で本文域（flex:1,
+   min-height:0）から差し引かれ、全体高さは変わらない。 */
+.tapp-shell{
+  height:100dvh;height:var(--app-height,100dvh);
+  max-height:100dvh;max-height:var(--app-height,100dvh);
+  overflow:hidden;
+}
+.tapp-panel{height:100%;min-height:0}
 .tscreen-fill{height:100%;min-height:0;display:flex;flex-direction:column}
 .tscroll-area{flex:1;min-height:0;overflow:hidden}
 .tlist-scroll{flex:1;min-height:0;overflow:hidden}
@@ -313,7 +324,7 @@ table.tchange-table{font-size:20px}
 .ttop-value-cyan{color:var(--cyan)}
 .ttop-value-dim{color:var(--text-dim);font-size:13px}
 .ttop-clock{
-  width:104px;flex-shrink:0;border-left:2px solid var(--line-dim);
+  width:96px;flex-shrink:0;border-left:2px solid var(--line-dim);
   border-right:2px solid var(--line-dim);
   padding:2px 6px;display:flex;flex-direction:column;justify-content:center;
 }
@@ -322,16 +333,21 @@ table.tchange-table{font-size:20px}
 .ttop-clock-sub{color:#fff;font-size:13px;line-height:19px;text-align:right;white-space:nowrap;overflow:hidden}
 .ttop-spacer{display:none}
 .ttop-panels{
-  width:84px;flex-shrink:0;
-  display:flex;flex-direction:column;justify-content:center;gap:5px;padding:4px 4px 4px 8px;
+  width:96px;flex-shrink:0;
+  display:flex;flex-direction:column;justify-content:center;gap:5px;padding:4px 4px 4px 6px;
 }
 .ttop-panel{
   height:20px;background:#475555;color:#fff;font-size:13px;line-height:20px;
-  padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .ttop-gap{display:none}
 .ttop-initial{flex-shrink:0;display:flex;align-items:center;padding:4px 4px 4px 2px}
-@media (max-width:379px){.ttop-panels{display:none}.ttop-clock{width:96px}}
+@media (max-width:419px){
+  .ttop-clock{width:92px;padding:2px 4px}
+  .ttop-panels{width:92px;padding-left:4px}
+  .ttop-panel{font-size:12px}
+}
+@media (max-width:339px){.ttop-panels{display:none}.ttop-clock{width:92px}}
 @media (min-width:600px){
   .ttop-clock{width:150px;padding:2px 10px}
   .ttop-time{font-size:18px;letter-spacing:3px}
