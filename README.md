@@ -70,12 +70,18 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
   ローカルキャッシュでオフライン起動も可能
 - 全書き込みに操作ユーザー（actor）を記録。準備金／出金／調整は対象ユーザー（target）も記録
 - スマホ縦持ち主＋タブレット幅対応（タブレットではカートをサイド表示、スマホでは下部固定バー）
-- PWA（manifest + Service Worker、相対パスでサブパス配信対応）、Wake Lock、ダークモード
+- PWA（manifest + Service Worker、相対パスでサブパス配信対応）、Wake Lock、ダークモード（OS設定＋手動切替を保存）
 - 認証・共通パスコードなし（確定仕様）
 
 ## 技術構成
 
 - Vite + React + TypeScript + MUI (Material UI)
+  - デザインは Material 3 (Expressive) 公式仕様準拠をテーマ＋カスタムスタイルで近似:
+    モード別 seed カラーからのカラーロール（ライト/ダーク）、シェイプスケール
+    （4/8/12/16/28/full）、タイプスケール、コンポーネント寸法・状態レイヤー、
+    スマホのナビゲーションバー（高さ80、インジケーター64x32）と
+    タブレットのナビゲーションレール（幅80）、拡張FAB、スナックバー。
+    ダイアログ・メニューは画面高を超えたら内部スクロール（100dvh・セーフエリア対応）
 - Firebase JS SDK / Realtime Database（プロジェクト `register-1109b`、config は `src/lib/store.ts`）
 - `vite.config.ts` の `base: './'` によりサブパス配信（`/Comiket-Register/`）に対応。
   このリポジトリに CNAME は不要（ユーザーサイト側でカスタムドメイン設定済み）

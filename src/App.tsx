@@ -4,6 +4,7 @@ import {
   AppBar,
   Box,
   Button,
+  ButtonBase,
   Card,
   CardActionArea,
   CardContent,
@@ -31,8 +32,6 @@ import {
   Snackbar,
   Stack,
   Switch,
-  Tab,
-  Tabs,
   TextField,
   ThemeProvider,
   Toolbar,
@@ -54,6 +53,18 @@ import CloudOffIcon from '@mui/icons-material/CloudOff';
 import CloudDoneIcon from '@mui/icons-material/CloudDone';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import EventIcon from '@mui/icons-material/Event';
+import GroupsIcon from '@mui/icons-material/Groups';
+import LightbulbIcon from '@mui/icons-material/Lightbulb';
+import StorefrontIcon from '@mui/icons-material/Storefront';
+import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
+import Inventory2Icon from '@mui/icons-material/Inventory2';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import HistoryIcon from '@mui/icons-material/History';
+import BarChartIcon from '@mui/icons-material/BarChart';
 import {
   Counts,
   DENOMINATIONS,
@@ -97,6 +108,124 @@ import { collectUserNames, unionNames, validateUserName } from './lib/users';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const DARK_KEY = 'comiket-register-dark-v1';
+
+// ---- Material 3 (Expressive) デザインシステム ----
+// MUI は M3 / M3 Expressive を完全実装していないため、テーマ＋カスタムスタイルで
+// 公式仕様のカラーロール・シェイプ/タイプスケール・コンポーネント寸法・
+// モーション（emphasized イージング／Expressive スプリング近似）に沿わせる。
+// Liquid Glass / Fluent 風の半透明・blur 等、M3 仕様に無い要素は使わない。
+//
+// カラー: モードごとの seed カラーから M3 のトーン割り当て
+// （light: primary=tone40 / onPrimary=tone100 / primaryContainer=tone90 /
+//   onPrimaryContainer=tone10、dark: primary=tone80 / onPrimary=tone20 /
+//   primaryContainer=tone30 / onPrimaryContainer=tone90 等）で各ロールを構成。
+// 値は HCT 生成ライブラリではなく手作業でトーン近似したもの。
+const EASING_EMPHASIZED = 'cubic-bezier(0.2, 0, 0, 1)';
+const EASING_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
+// Expressive の spatial spring（形状モーフ・選択インジケーター）の CSS 近似
+const EASING_SPRING = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
+
+interface ColorScheme {
+  primary: string; onPrimary: string; primaryContainer: string; onPrimaryContainer: string;
+  secondary: string; onSecondary: string; secondaryContainer: string; onSecondaryContainer: string;
+  tertiary: string; onTertiary: string; tertiaryContainer: string; onTertiaryContainer: string;
+  error: string; onError: string; errorContainer: string; onErrorContainer: string;
+  surface: string; onSurface: string; surfaceVariant: string; onSurfaceVariant: string;
+  outline: string; outlineVariant: string;
+  surfaceContainerLowest: string; surfaceContainerLow: string; surfaceContainer: string;
+  surfaceContainerHigh: string; surfaceContainerHighest: string;
+  inverseSurface: string; inverseOnSurface: string; inversePrimary: string;
+}
+
+const ERROR_LIGHT = {
+  error: '#ba1a1a', onError: '#ffffff', errorContainer: '#ffdad6', onErrorContainer: '#93000a',
+};
+const ERROR_DARK = {
+  error: '#ffb4ab', onError: '#690005', errorContainer: '#93000a', onErrorContainer: '#ffdad6',
+};
+
+const MODE_SCHEMES: Record<ModeId, { description: string; light: ColorScheme; dark: ColorScheme }> = {
+  maku: {
+    description: 'LED・方向幕まわりのレジ。頒布物はイベントごとに管理します。',
+    light: {
+      ...ERROR_LIGHT,
+      primary: '#006a60', onPrimary: '#ffffff', primaryContainer: '#9ff2e0', onPrimaryContainer: '#00201b',
+      secondary: '#4a635e', onSecondary: '#ffffff', secondaryContainer: '#cde8e1', onSecondaryContainer: '#05201b',
+      tertiary: '#456179', onTertiary: '#ffffff', tertiaryContainer: '#cbe6ff', onTertiaryContainer: '#001e30',
+      surface: '#f4fbf8', onSurface: '#161d1b', surfaceVariant: '#dae5e0', onSurfaceVariant: '#3f4946',
+      outline: '#6f7976', outlineVariant: '#bec9c4',
+      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#eef5f1', surfaceContainer: '#e8f0ec',
+      surfaceContainerHigh: '#e2eae6', surfaceContainerHighest: '#dde5e0',
+      inverseSurface: '#2b3230', inverseOnSurface: '#ecf2ef', inversePrimary: '#53dbc7',
+    },
+    dark: {
+      ...ERROR_DARK,
+      primary: '#53dbc7', onPrimary: '#00382f', primaryContainer: '#005047', onPrimaryContainer: '#9ff2e0',
+      secondary: '#b1ccc5', onSecondary: '#1c3530', secondaryContainer: '#334b46', onSecondaryContainer: '#cde8e1',
+      tertiary: '#adcbe3', onTertiary: '#143347', tertiaryContainer: '#2c4a63', onTertiaryContainer: '#cbe6ff',
+      surface: '#0e1513', onSurface: '#dde5e0', surfaceVariant: '#3f4946', onSurfaceVariant: '#bec9c4',
+      outline: '#89938f', outlineVariant: '#3f4946',
+      surfaceContainerLowest: '#090f0d', surfaceContainerLow: '#161d1b', surfaceContainer: '#1a211f',
+      surfaceContainerHigh: '#252b29', surfaceContainerHighest: '#303634',
+      inverseSurface: '#dde5e0', inverseOnSurface: '#2b3230', inversePrimary: '#006a60',
+    },
+  },
+  yakiri: {
+    description: '統括部のレジ。頒布物一覧は関西支部と共通、台帳は支部ごとに分離します。',
+    light: {
+      ...ERROR_LIGHT,
+      primary: '#4355b9', onPrimary: '#ffffff', primaryContainer: '#dee0ff', onPrimaryContainer: '#00105c',
+      secondary: '#595d72', onSecondary: '#ffffff', secondaryContainer: '#dfe1f9', onSecondaryContainer: '#171b2c',
+      tertiary: '#74546f', onTertiary: '#ffffff', tertiaryContainer: '#ffd7f3', onTertiaryContainer: '#2b1229',
+      surface: '#fbf8ff', onSurface: '#1b1b21', surfaceVariant: '#e3e1ec', onSurfaceVariant: '#46464f',
+      outline: '#767680', outlineVariant: '#c7c5d0',
+      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#f5f2fa', surfaceContainer: '#efedf4',
+      surfaceContainerHigh: '#e9e7ef', surfaceContainerHighest: '#e3e1e9',
+      inverseSurface: '#303036', inverseOnSurface: '#f2eff7', inversePrimary: '#b8c4ff',
+    },
+    dark: {
+      ...ERROR_DARK,
+      primary: '#b8c4ff', onPrimary: '#0a2472', primaryContainer: '#2a3da8', onPrimaryContainer: '#dee0ff',
+      secondary: '#c3c5dd', onSecondary: '#2d3042', secondaryContainer: '#434659', onSecondaryContainer: '#dfe1f9',
+      tertiary: '#e3badb', onTertiary: '#43263f', tertiaryContainer: '#5b3d57', onTertiaryContainer: '#ffd7f3',
+      surface: '#131318', onSurface: '#e4e1e9', surfaceVariant: '#46464f', onSurfaceVariant: '#c7c5d0',
+      outline: '#90909a', outlineVariant: '#46464f',
+      surfaceContainerLowest: '#0e0e13', surfaceContainerLow: '#1b1b21', surfaceContainer: '#1f1f25',
+      surfaceContainerHigh: '#2a292f', surfaceContainerHighest: '#35343a',
+      inverseSurface: '#e4e1e9', inverseOnSurface: '#303036', inversePrimary: '#4355b9',
+    },
+  },
+  'yakiri-kansai': {
+    description: '関西支部のレジ。頒布物一覧は統括部と共通、台帳は支部ごとに分離します。',
+    light: {
+      ...ERROR_LIGHT,
+      primary: '#9c4400', onPrimary: '#ffffff', primaryContainer: '#ffdbc9', onPrimaryContainer: '#341100',
+      secondary: '#77574a', onSecondary: '#ffffff', secondaryContainer: '#ffdbcf', onSecondaryContainer: '#2c160d',
+      tertiary: '#7a5901', onTertiary: '#ffffff', tertiaryContainer: '#ffdea6', onTertiaryContainer: '#271900',
+      surface: '#fff8f5', onSurface: '#201a17', surfaceVariant: '#f2dfd8', onSurfaceVariant: '#53433d',
+      outline: '#85736c', outlineVariant: '#d8c2b9',
+      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#fef1eb', surfaceContainer: '#f8ebe5',
+      surfaceContainerHigh: '#f2e5df', surfaceContainerHighest: '#ece0da',
+      inverseSurface: '#362f2b', inverseOnSurface: '#fbeee8', inversePrimary: '#ffb68f',
+    },
+    dark: {
+      ...ERROR_DARK,
+      primary: '#ffb68f', onPrimary: '#562000', primaryContainer: '#7c2e00', onPrimaryContainer: '#ffdbc9',
+      secondary: '#e7bdb0', onSecondary: '#442a21', secondaryContainer: '#5d4037', onSecondaryContainer: '#ffdbcf',
+      tertiary: '#e9c16d', onTertiary: '#412d00', tertiaryContainer: '#5c4300', onTertiaryContainer: '#ffdea6',
+      surface: '#171210', onSurface: '#ece0da', surfaceVariant: '#53433d', onSurfaceVariant: '#d8c2b9',
+      outline: '#a08c84', outlineVariant: '#53433d',
+      surfaceContainerLowest: '#120d0b', surfaceContainerLow: '#201a17', surfaceContainer: '#251e1b',
+      surfaceContainerHigh: '#2f2723', surfaceContainerHighest: '#3a322e',
+      inverseSurface: '#ece0da', inverseOnSurface: '#362f2b', inversePrimary: '#9c4400',
+    },
+  },
+};
+const MODE_ICONS: Record<ModeId, typeof LightbulbIcon> = {
+  maku: LightbulbIcon,
+  yakiri: GroupsIcon,
+  'yakiri-kansai': StorefrontIcon,
+};
 
 interface Selection {
   mode: ModeId | null;
@@ -176,7 +305,7 @@ function CountsEditor(props: {
           const over = max !== undefined && count > max;
           return (
             <Grid key={d} size={{ xs: 4, sm: 4 }}>
-              <Paper variant="outlined" sx={{ p: 0.5, borderColor: over ? 'error.main' : undefined }}>
+              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: '8px', borderColor: over ? 'error.main' : undefined }}>
                 <Typography variant="caption" color={over ? 'error' : 'text.secondary'}>
                   {d.toLocaleString()}円{max !== undefined ? ` / 在庫${max}` : ''}
                 </Typography>
@@ -230,7 +359,7 @@ function UserSelect(props: {
   disabled?: boolean;
 }) {
   return (
-    <FormControl fullWidth size="small" disabled={props.disabled}>
+    <FormControl fullWidth disabled={props.disabled}>
       <InputLabel>{props.label}</InputLabel>
       <Select label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
         {(props.users.includes(props.value) ? props.users : [...props.users, props.value]).map((u) => (
@@ -1124,21 +1253,469 @@ export default function App() {
 
   useWakeLock(wakeLock);
 
+  const { mode } = selection;
+  const scheme = MODE_SCHEMES[mode ?? 'yakiri'][dark ? 'dark' : 'light'];
+
+  const toggleDark = () => {
+    const next = !dark;
+    setDark(next);
+    try { localStorage.setItem(DARK_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+  };
+
+  // M3 / M3 Expressive 仕様に沿ったテーマ。
+  // シェイプスケール: extra-small 4 / small 8 / medium 12 / large 16 /
+  // extra-large 28 / full。タイプスケールは M3 の display〜label を対応付け。
   const theme = useMemo(
     () =>
       createTheme({
         palette: {
           mode: dark ? 'dark' : 'light',
-          primary: { main: dark ? '#4db6ac' : '#00695c' },
-          secondary: { main: '#ef6c00' },
+          primary: {
+            main: scheme.primary,
+            light: scheme.primaryContainer,
+            dark: scheme.onPrimaryContainer,
+            contrastText: scheme.onPrimary,
+          },
+          secondary: {
+            main: scheme.secondary,
+            light: scheme.secondaryContainer,
+            dark: scheme.onSecondaryContainer,
+            contrastText: scheme.onSecondary,
+          },
+          error: {
+            main: scheme.error,
+            light: scheme.errorContainer,
+            dark: scheme.onErrorContainer,
+            contrastText: scheme.onError,
+          },
+          background: { default: scheme.surface, paper: scheme.surfaceContainerLow },
+          text: { primary: scheme.onSurface, secondary: scheme.onSurfaceVariant },
+          divider: scheme.outlineVariant,
+          // M3 状態レイヤー: hover 8% / focus 10% / pressed 10% / disabled content 38%
+          action: {
+            hoverOpacity: 0.08,
+            focusOpacity: 0.1,
+            selectedOpacity: 0.08,
+            activatedOpacity: 0.1,
+            disabledOpacity: 0.38,
+          },
         },
         typography: {
           fontFamily:
-            '"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif',
+            '"Roboto","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif',
+          // M3 タイプスケール（サイズ/行高）。見出しは emphasized 相当の太さ
+          h1: { fontSize: 57, lineHeight: '64px', fontWeight: 400 },
+          h2: { fontSize: 45, lineHeight: '52px', fontWeight: 400 },
+          h3: { fontSize: 36, lineHeight: '44px', fontWeight: 400 },
+          h4: { fontSize: 32, lineHeight: '40px', fontWeight: 700 },
+          h5: { fontSize: 28, lineHeight: '36px', fontWeight: 700 },
+          h6: { fontSize: 24, lineHeight: '32px', fontWeight: 700 },
+          subtitle1: { fontSize: 16, lineHeight: '24px', fontWeight: 500 },
+          subtitle2: { fontSize: 14, lineHeight: '20px', fontWeight: 500 },
+          body1: { fontSize: 16, lineHeight: '24px' },
+          body2: { fontSize: 14, lineHeight: '20px' },
+          caption: { fontSize: 12, lineHeight: '16px' },
+          button: { fontSize: 14, lineHeight: '20px', fontWeight: 500, letterSpacing: '0.1px' },
+          overline: { fontSize: 11, lineHeight: '16px', fontWeight: 500, letterSpacing: '0.5px' },
         },
         shape: { borderRadius: 12 },
+        components: {
+          MuiCssBaseline: {
+            styleOverrides: {
+              body: {
+                backgroundColor: scheme.surface,
+                minHeight: '100dvh',
+                fontVariantNumeric: 'tabular-nums',
+                WebkitTapHighlightColor: 'transparent',
+              },
+              '@media (prefers-reduced-motion: reduce)': {
+                '*, *::before, *::after': {
+                  transitionDuration: '0.01ms !important',
+                  animationDuration: '0.01ms !important',
+                },
+              },
+            },
+          },
+          // カード: shape medium(12)。filled は surface-container-low 相当
+          MuiCard: {
+            styleOverrides: {
+              root: {
+                backgroundImage: 'none',
+                backgroundColor: scheme.surfaceContainerLow,
+                borderRadius: 12,
+                boxShadow: 'none',
+                transition: `border-radius 300ms ${EASING_SPRING}, background-color 200ms ${EASING_STANDARD}`,
+              },
+            },
+          },
+          MuiPaper: {
+            styleOverrides: {
+              root: {
+                backgroundImage: 'none',
+                backgroundColor: scheme.surfaceContainerLow,
+                borderRadius: 12,
+              },
+              outlined: { borderColor: scheme.outlineVariant },
+            },
+          },
+          // ボタン: shape full、高さ40（Expressive small）。sizeLarge は medium 56
+          MuiButton: {
+            styleOverrides: {
+              root: {
+                borderRadius: 999,
+                minHeight: 40,
+                padding: '10px 24px',
+                textTransform: 'none',
+                boxShadow: 'none',
+                transition: `background-color 100ms ${EASING_STANDARD}, box-shadow 100ms ${EASING_STANDARD}, border-radius 300ms ${EASING_SPRING}`,
+                '&:hover': { boxShadow: 'none' },
+                '&:active': { borderRadius: 16 },
+              },
+              contained: {
+                '&:hover': {
+                  backgroundColor: scheme.primary,
+                  boxShadow:
+                    '0 1px 2px rgba(0,0,0,0.3), 0 1px 3px 1px rgba(0,0,0,0.15)',
+                },
+              },
+              outlined: {
+                borderColor: scheme.outline,
+                color: scheme.primary,
+                '&:hover': {
+                  borderColor: scheme.outline,
+                  backgroundColor: `color-mix(in srgb, ${scheme.primary} 8%, transparent)`,
+                },
+              },
+              text: {
+                padding: '10px 12px',
+                '&:hover': {
+                  backgroundColor: `color-mix(in srgb, ${scheme.primary} 8%, transparent)`,
+                },
+              },
+              sizeLarge: { minHeight: 56, padding: '16px 24px', fontSize: 16 },
+              sizeSmall: { minHeight: 40, padding: '10px 16px' },
+            },
+          },
+          // チップ: 高さ32、shape small(8)
+          MuiChip: {
+            styleOverrides: {
+              root: {
+                height: 32,
+                borderRadius: 8,
+                fontSize: 14,
+                fontWeight: 500,
+                backgroundColor: scheme.surfaceContainerLow,
+                color: scheme.onSurfaceVariant,
+                border: `1px solid ${scheme.outlineVariant}`,
+              },
+              colorPrimary: {
+                backgroundColor: scheme.primaryContainer,
+                color: scheme.onPrimaryContainer,
+                border: 'none',
+              },
+              colorSecondary: {
+                backgroundColor: scheme.secondaryContainer,
+                color: scheme.onSecondaryContainer,
+                border: 'none',
+              },
+              colorError: {
+                backgroundColor: scheme.errorContainer,
+                color: scheme.onErrorContainer,
+                border: 'none',
+              },
+              sizeSmall: { height: 32, fontSize: 14 },
+              label: { paddingLeft: 12, paddingRight: 12 },
+              icon: { marginLeft: 8, fontSize: 18 },
+            },
+          },
+          // 小型トップアプリバー: 高さ64、surface、タイトル title-large
+          MuiAppBar: {
+            styleOverrides: {
+              root: {
+                backgroundImage: 'none',
+                backgroundColor: scheme.surface,
+                color: scheme.onSurface,
+                boxShadow: 'none',
+                borderBottom: `1px solid ${scheme.outlineVariant}`,
+              },
+            },
+          },
+          MuiToolbar: {
+            styleOverrides: { root: { minHeight: 64, paddingLeft: 16, paddingRight: 16 } },
+          },
+          // ダイアログ: shape extra-large(28)、surface-container-high、
+          // 画面高を超えたら内容だけスクロール（タイトル/アクション固定）
+          MuiDialog: {
+            styleOverrides: {
+              root: {
+                '& .MuiBackdrop-root': { backgroundColor: 'rgba(0,0,0,0.32)' },
+              },
+              paper: {
+                backgroundColor: scheme.surfaceContainerHigh,
+                borderRadius: 28,
+                margin: 16,
+                width: 'calc(100% - 32px)',
+                maxHeight: 'calc(100dvh - 32px)',
+                boxShadow:
+                  '0 1px 3px rgba(0,0,0,0.3), 0 4px 8px 3px rgba(0,0,0,0.15)',
+              },
+            },
+          },
+          MuiDialogTitle: {
+            styleOverrides: {
+              root: {
+                flexShrink: 0,
+                padding: '24px 24px 16px',
+                fontSize: 24,
+                lineHeight: '32px',
+                fontWeight: 400,
+              },
+            },
+          },
+          MuiDialogContent: {
+            styleOverrides: {
+              root: {
+                flex: '1 1 auto',
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                padding: '0 24px',
+              },
+            },
+          },
+          MuiDialogActions: {
+            styleOverrides: {
+              root: {
+                flexShrink: 0,
+                padding: '24px',
+                paddingBottom: 'max(24px, env(safe-area-inset-bottom))',
+                gap: 8,
+                flexWrap: 'wrap',
+              },
+            },
+          },
+          // メニュー: shape extra-small(4)、surface-container、項目高さ48。
+          // 項目が多い場合は画面内に収めてスクロール
+          MuiMenu: {
+            styleOverrides: {
+              paper: {
+                backgroundColor: scheme.surfaceContainer,
+                borderRadius: 4,
+                maxHeight: 'min(480px, calc(100dvh - 32px))',
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                boxShadow:
+                  '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
+              },
+              list: { padding: '8px 0' },
+            },
+          },
+          MuiPopover: {
+            styleOverrides: {
+              paper: {
+                backgroundColor: scheme.surfaceContainer,
+                borderRadius: 4,
+                maxHeight: 'calc(100dvh - 32px)',
+                overflowY: 'auto',
+              },
+            },
+          },
+          MuiMenuItem: {
+            styleOverrides: {
+              root: {
+                minHeight: 48,
+                padding: '0 12px',
+                fontSize: 16,
+                lineHeight: '24px',
+                whiteSpace: 'normal',
+                overflowWrap: 'anywhere',
+                '&:hover': {
+                  backgroundColor: `color-mix(in srgb, ${scheme.onSurface} 8%, transparent)`,
+                },
+                '&.Mui-selected': {
+                  backgroundColor: scheme.secondaryContainer,
+                  color: scheme.onSecondaryContainer,
+                  '&:hover': {
+                    backgroundColor: scheme.secondaryContainer,
+                  },
+                },
+              },
+            },
+          },
+          MuiSelect: {
+            defaultProps: {
+              MenuProps: {
+                PaperProps: {
+                  sx: {
+                    maxHeight: 'min(480px, calc(100dvh - 32px))',
+                    overflowY: 'auto',
+                  },
+                },
+                marginThreshold: 16,
+              },
+            },
+            styleOverrides: {
+              root: { minHeight: 56 },
+              select: { display: 'flex', alignItems: 'center' },
+            },
+          },
+          // テキストフィールド（outlined）: shape extra-small(4)、高さ56
+          MuiOutlinedInput: {
+            styleOverrides: {
+              root: {
+                borderRadius: 4,
+                minHeight: 56,
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: scheme.outline },
+                '&:hover .MuiOutlinedInput-notchedOutline': {
+                  borderColor: scheme.onSurface,
+                },
+                '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                  borderColor: scheme.primary,
+                  borderWidth: 2,
+                },
+              },
+              input: { padding: '16px' },
+              sizeSmall: { minHeight: 48 },
+            },
+          },
+          MuiInputLabel: {
+            styleOverrides: {
+              root: { color: scheme.onSurfaceVariant, '&.Mui-focused': { color: scheme.primary } },
+            },
+          },
+          // リスト: 1行56 / 2行72、左右パディング16
+          MuiList: { styleOverrides: { root: { padding: '8px 0' } } },
+          MuiListItem: {
+            styleOverrides: {
+              root: { minHeight: 56, paddingLeft: 16, paddingRight: 16 },
+            },
+          },
+          MuiListItemText: {
+            styleOverrides: {
+              primary: { fontSize: 16, lineHeight: '24px' },
+              secondary: { fontSize: 14, lineHeight: '20px', color: scheme.onSurfaceVariant },
+            },
+          },
+          MuiIconButton: {
+            styleOverrides: {
+              root: {
+                width: 48,
+                height: 48,
+                color: scheme.onSurfaceVariant,
+                '&:hover': {
+                  backgroundColor: `color-mix(in srgb, ${scheme.onSurfaceVariant} 8%, transparent)`,
+                },
+              },
+              sizeSmall: { width: 40, height: 40 },
+            },
+          },
+          MuiCardActionArea: {
+            styleOverrides: {
+              root: {
+                transition: `background-color 100ms ${EASING_STANDARD}`,
+                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0.08 },
+              },
+            },
+          },
+          MuiAlert: {
+            styleOverrides: {
+              root: { borderRadius: 12, padding: '12px 16px', alignItems: 'center' },
+              standardInfo: {
+                backgroundColor: scheme.secondaryContainer,
+                color: scheme.onSecondaryContainer,
+              },
+              standardWarning: {
+                backgroundColor: scheme.tertiaryContainer,
+                color: scheme.onTertiaryContainer,
+              },
+              standardError: {
+                backgroundColor: scheme.errorContainer,
+                color: scheme.onErrorContainer,
+              },
+            },
+          },
+          // スナックバー: inverse-surface、shape extra-small(4)、高さ48
+          MuiSnackbar: {
+            styleOverrides: {
+              root: {
+                left: 16,
+                right: 16,
+                bottom: 'calc(96px + env(safe-area-inset-bottom))',
+                '@media (min-width:900px)': { bottom: 16, right: 'auto' },
+              },
+            },
+          },
+          MuiSnackbarContent: {
+            styleOverrides: {
+              root: {
+                backgroundColor: scheme.inverseSurface,
+                color: scheme.inverseOnSurface,
+                borderRadius: 4,
+                minHeight: 48,
+                padding: '14px 16px',
+                fontSize: 14,
+                lineHeight: '20px',
+                boxShadow:
+                  '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
+              },
+            },
+          },
+          // スイッチ: トラック52x32、サム16（選択時24）
+          MuiSwitch: {
+            styleOverrides: {
+              root: { width: 52, height: 32, padding: 0 },
+              switchBase: {
+                padding: 8,
+                '&.Mui-checked': {
+                  transform: 'translateX(20px)',
+                  color: scheme.onPrimary,
+                  '& + .MuiSwitch-track': {
+                    backgroundColor: scheme.primary,
+                    opacity: 1,
+                    border: 'none',
+                  },
+                  '& .MuiSwitch-thumb': { width: 24, height: 24 },
+                },
+              },
+              thumb: {
+                width: 16,
+                height: 16,
+                marginTop: 4,
+                marginLeft: 4,
+                backgroundColor: scheme.outline,
+                boxShadow: 'none',
+                transition: `all 200ms ${EASING_EMPHASIZED}`,
+              },
+              track: {
+                borderRadius: 999,
+                backgroundColor: scheme.surfaceContainerHighest,
+                border: `2px solid ${scheme.outline}`,
+                opacity: 1,
+              },
+            },
+          },
+          MuiCheckbox: {
+            styleOverrides: {
+              root: { width: 48, height: 48, color: scheme.onSurfaceVariant },
+            },
+          },
+          MuiDivider: {
+            styleOverrides: { root: { borderColor: scheme.outlineVariant } },
+          },
+          MuiTooltip: {
+            styleOverrides: {
+              tooltip: {
+                backgroundColor: scheme.inverseSurface,
+                color: scheme.inverseOnSurface,
+                borderRadius: 4,
+                fontSize: 12,
+                lineHeight: '16px',
+                padding: '4px 8px',
+              },
+            },
+          },
+        },
       }),
-    [dark],
+    [dark, scheme],
   );
 
   const setSelection = (next: Selection) => {
@@ -1148,7 +1725,7 @@ export default function App() {
     } catch { /* ignore */ }
   };
 
-  const { mode, user, eventId } = selection;
+  const { user, eventId } = selection;
   // 全モードを購読しておく（モード選択画面のユーザー表示と初期化のため）
   const usersByMode: Record<ModeId, ReturnType<typeof getUsers>> = {
     maku: getUsers('maku'),
@@ -1329,89 +1906,276 @@ export default function App() {
   const progress = settlementProgress(agg);
 
   // ---------- セットアップ画面 ----------
+  const setupSteps: { id: SetupStep; label: string }[] = [
+    { id: 'mode', label: 'モード' },
+    { id: 'user', label: 'ユーザー' },
+    { id: 'event', label: 'イベント' },
+  ];
   const renderSetup = () => (
-    <Container maxWidth="sm" sx={{ py: 4 }}>
-      <Typography variant="h5" gutterBottom>コミケレジ</Typography>
+    <Container
+      maxWidth="md"
+      sx={{
+        pt: 'max(32px, env(safe-area-inset-top))',
+        pb: 'max(32px, env(safe-area-inset-bottom))',
+        px: { xs: 2, sm: 3 },
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Typography variant="h5" sx={{ flex: 1 }}>コミケレジ</Typography>
+        <Tooltip title="ダークモード切替">
+          <IconButton onClick={toggleDark}>
+            {dark ? <LightModeIcon /> : <DarkModeIcon />}
+          </IconButton>
+        </Tooltip>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ mt: 2, mb: 3 }} flexWrap="wrap" useFlexGap>
+        {setupSteps.map((s, i) => {
+          const active = effectiveStep === s.id;
+          return (
+            <Chip
+              key={s.id}
+              label={`${i + 1}. ${s.label}`}
+              color={active ? 'secondary' : 'default'}
+              sx={{
+                transition: `background-color 200ms ${EASING_STANDARD}, border-radius 300ms ${EASING_SPRING}`,
+                borderRadius: active ? '999px' : '8px',
+              }}
+            />
+          );
+        })}
+      </Stack>
       {isDemo && <Alert severity="warning" sx={{ mb: 2 }}>デモモード（本番DBには接続しません）</Alert>}
       {effectiveStep === 'mode' && (
         <>
-          <Typography variant="subtitle1" gutterBottom>動作モードを選択</Typography>
-          <Stack spacing={2}>
-            {(Object.keys(MODES) as ModeId[]).map((m) => (
-              <Card key={m}>
-                <CardActionArea
-                  onClick={() => {
-                    if (m === mode && user) {
-                      setSetupStep(currentEvent ? null : 'event');
-                    } else {
-                      setSelection({ mode: m, user: null, eventId: null });
-                      setSetupStep('user');
-                      setCart({});
-                    }
-                  }}
-                >
-                  <CardContent>
-                    <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{MODES[m].label}</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {usersByMode[m].users.map((u) => u.name).join('、')}
-                    </Typography>
-                  </CardContent>
-                </CardActionArea>
-              </Card>
-            ))}
-          </Stack>
+          <Typography variant="h6" gutterBottom>動作モードを選択</Typography>
+          <Grid container spacing={2}>
+            {(Object.keys(MODES) as ModeId[]).map((m) => {
+              const ModeIcon = MODE_ICONS[m];
+              const mScheme = MODE_SCHEMES[m][dark ? 'dark' : 'light'];
+              const selected = m === mode;
+              return (
+                <Grid key={m} size={{ xs: 12, sm: 4 }}>
+                  <Card
+                    variant="outlined"
+                    sx={{
+                      height: '100%',
+                      borderRadius: selected ? '28px' : '12px',
+                      borderColor: selected ? mScheme.primary : scheme.outlineVariant,
+                      borderWidth: selected ? 2 : 1,
+                      backgroundColor: selected
+                        ? mScheme.primaryContainer
+                        : scheme.surfaceContainerLow,
+                    }}
+                  >
+                    <CardActionArea
+                      sx={{ height: '100%' }}
+                      onClick={() => {
+                        if (m === mode && user) {
+                          setSetupStep(currentEvent ? null : 'event');
+                        } else {
+                          setSelection({ mode: m, user: null, eventId: null });
+                          setSetupStep('user');
+                          setCart({});
+                        }
+                      }}
+                    >
+                      <CardContent sx={{ p: 3 }}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                          <Box
+                            sx={{
+                              width: 56,
+                              height: 56,
+                              borderRadius: '999px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: selected
+                                ? mScheme.primary
+                                : mScheme.primaryContainer,
+                              color: selected
+                                ? mScheme.onPrimary
+                                : mScheme.onPrimaryContainer,
+                              transition: `background-color 200ms ${EASING_STANDARD}`,
+                            }}
+                          >
+                            <ModeIcon />
+                          </Box>
+                          {selected ? (
+                            <CheckCircleIcon sx={{ color: mScheme.primary }} />
+                          ) : (
+                            <ChevronRightIcon sx={{ color: scheme.onSurfaceVariant }} />
+                          )}
+                        </Stack>
+                        <Typography
+                          sx={{
+                            mt: 2,
+                            fontSize: 22,
+                            lineHeight: '28px',
+                            fontWeight: 700,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {MODES[m].label}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                          {MODE_SCHEMES[m].description}
+                        </Typography>
+                        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
+                          {usersByMode[m].users.map((u) => (
+                            <Chip key={u.id} size="small" label={u.name} />
+                          ))}
+                        </Stack>
+                      </CardContent>
+                    </CardActionArea>
+                  </Card>
+                </Grid>
+              );
+            })}
+          </Grid>
         </>
       )}
       {effectiveStep === 'user' && mode && (
         <>
-          <Typography variant="subtitle1" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-            {MODES[mode].label}モード — ユーザーを選択
+          <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>
+            ユーザーを選択
           </Typography>
-          <Stack spacing={1}>
-            {usersState.users.map((u) => (
-              <Stack key={u.id} direction="row" spacing={1} alignItems="stretch">
-                <Button
-                  variant={u.name === user ? 'contained' : 'outlined'}
-                  size="large"
-                  sx={{ flex: 1 }}
-                  onClick={() => {
-                    setSelection({ mode, user: u.name, eventId: selection.eventId });
-                    setSetupStep(currentEvent ? null : 'event');
-                  }}
-                >
-                  {u.name}
-                </Button>
-                <Tooltip title="名前を変更">
-                  <IconButton
-                    aria-label={`${u.name} の名前を変更`}
-                    onClick={() => setUserNameDialog({ target: u, selectAfter: false })}
+          <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
+            {MODES[mode].label}
+          </Typography>
+          <Grid container spacing={2} sx={{ mt: 1 }}>
+            {usersState.users.map((u) => {
+              const selected = u.name === user;
+              return (
+                <Grid key={u.id} size={{ xs: 6, sm: 4 }}>
+                  <Card
+                    variant="outlined"
+                    sx={{
+                      position: 'relative',
+                      height: '100%',
+                      borderRadius: selected ? '28px' : '12px',
+                      borderColor: selected ? scheme.primary : scheme.outlineVariant,
+                      borderWidth: selected ? 2 : 1,
+                      backgroundColor: selected
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerLow,
+                    }}
                   >
-                    <EditIcon />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
-            ))}
-            {!usersState.loaded && (
-              <Typography variant="body2" color="text.secondary">
-                ユーザー一覧を読み込み中…（オフライン時は前回の内容を表示します）
-              </Typography>
-            )}
-            <Button
-              variant="outlined"
-              color="secondary"
-              startIcon={<PersonAddIcon />}
-              onClick={() => setUserNameDialog({ target: null, selectAfter: true })}
-            >
-              ユーザー追加
-            </Button>
-            <Button onClick={() => setSetupStep('mode')}>モード選択に戻る</Button>
-          </Stack>
+                    <CardActionArea
+                      sx={{ height: '100%' }}
+                      onClick={() => {
+                        setSelection({ mode, user: u.name, eventId: selection.eventId });
+                        setSetupStep(currentEvent ? null : 'event');
+                      }}
+                    >
+                      <CardContent sx={{ p: 3, textAlign: 'center' }}>
+                        <Box
+                          sx={{
+                            width: 56,
+                            height: 56,
+                            mx: 'auto',
+                            borderRadius: '999px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: selected
+                              ? scheme.primary
+                              : scheme.secondaryContainer,
+                            color: selected
+                              ? scheme.onPrimary
+                              : scheme.onSecondaryContainer,
+                            fontSize: 22,
+                            fontWeight: 700,
+                            transition: `background-color 200ms ${EASING_STANDARD}`,
+                          }}
+                        >
+                          {u.name.slice(0, 1)}
+                        </Box>
+                        <Typography
+                          sx={{
+                            mt: 1.5,
+                            fontSize: 16,
+                            lineHeight: '24px',
+                            fontWeight: 700,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {u.name}
+                        </Typography>
+                      </CardContent>
+                    </CardActionArea>
+                    <Tooltip title="名前を変更">
+                      <IconButton
+                        size="small"
+                        aria-label={`${u.name} の名前を変更`}
+                        onClick={() => setUserNameDialog({ target: u, selectAfter: false })}
+                        sx={{ position: 'absolute', top: 4, right: 4 }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Card>
+                </Grid>
+              );
+            })}
+            <Grid size={{ xs: 6, sm: 4 }}>
+              <Card
+                variant="outlined"
+                sx={{
+                  height: '100%',
+                  borderStyle: 'dashed',
+                  borderColor: scheme.outline,
+                  backgroundColor: 'transparent',
+                }}
+              >
+                <CardActionArea
+                  sx={{ height: '100%' }}
+                  onClick={() => setUserNameDialog({ target: null, selectAfter: true })}
+                >
+                  <CardContent sx={{ p: 3, textAlign: 'center' }}>
+                    <Box
+                      sx={{
+                        width: 56,
+                        height: 56,
+                        mx: 'auto',
+                        borderRadius: '999px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: `1px solid ${scheme.outline}`,
+                        color: scheme.primary,
+                      }}
+                    >
+                      <PersonAddIcon />
+                    </Box>
+                    <Typography
+                      sx={{ mt: 1.5, fontSize: 16, lineHeight: '24px', fontWeight: 500, color: scheme.primary }}
+                    >
+                      ユーザー追加
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+            </Grid>
+          </Grid>
+          {!usersState.loaded && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              ユーザー一覧を読み込み中…（オフライン時は前回の内容を表示します）
+            </Typography>
+          )}
+          <Button
+            startIcon={<ArrowBackIcon />}
+            onClick={() => setSetupStep('mode')}
+            sx={{ mt: 3 }}
+          >
+            モード選択に戻る
+          </Button>
         </>
       )}
       {effectiveStep === 'event' && mode && user && (
         <>
-          <Typography variant="subtitle1" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-            {MODES[mode].label}モード / {user} — イベントを選択
+          <Typography variant="h6">イベントを選択</Typography>
+          <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
+            {MODES[mode].label} / {user}
           </Typography>
           {!eventsState.loaded && eventsState.events.length === 0 ? (
             <Stack alignItems="center" sx={{ py: 4 }}>
@@ -1421,29 +2185,105 @@ export default function App() {
               </Typography>
             </Stack>
           ) : (
-            <Stack spacing={1}>
-              {eventsState.events.filter((e) => !e.archived).map((ev) => (
-                <Button
-                  key={ev.id}
-                  variant={ev.id === eventId ? 'contained' : 'outlined'}
-                  size="large"
-                  onClick={() => {
-                    setSelection({ mode, user, eventId: ev.id });
-                    setSetupStep(null);
-                    setCart({});
-                  }}
-                >
-                  {ev.name}（{ev.date}）
-                </Button>
-              ))}
-              {eventsState.events.length === 0 && (
-                <Alert severity="info">イベントがまだありません。作成してください。</Alert>
-              )}
-              <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => setEventDialogOpen(true)}>
+            <>
+              <Stack spacing={1.5} sx={{ mt: 2 }}>
+                {eventsState.events.filter((e) => !e.archived).map((ev) => {
+                  const selected = ev.id === eventId;
+                  return (
+                    <Card
+                      key={ev.id}
+                      variant="outlined"
+                      sx={{
+                        borderRadius: selected ? '28px' : '12px',
+                        borderColor: selected ? scheme.primary : scheme.outlineVariant,
+                        borderWidth: selected ? 2 : 1,
+                        backgroundColor: selected
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainerLow,
+                      }}
+                    >
+                      <CardActionArea
+                        onClick={() => {
+                          setSelection({ mode, user, eventId: ev.id });
+                          setSetupStep(null);
+                          setCart({});
+                        }}
+                      >
+                        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                          <Stack direction="row" alignItems="center" spacing={2}>
+                            <Box
+                              sx={{
+                                width: 48,
+                                height: 48,
+                                flexShrink: 0,
+                                borderRadius: '999px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: selected
+                                  ? scheme.primary
+                                  : scheme.secondaryContainer,
+                                color: selected
+                                  ? scheme.onPrimary
+                                  : scheme.onSecondaryContainer,
+                              }}
+                            >
+                              <EventIcon />
+                            </Box>
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 16,
+                                  lineHeight: '24px',
+                                  fontWeight: 700,
+                                  overflowWrap: 'anywhere',
+                                }}
+                              >
+                                {ev.name}
+                              </Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {ev.date} / 作成: {ev.createdBy}
+                              </Typography>
+                            </Box>
+                            {selected ? (
+                              <CheckCircleIcon sx={{ color: scheme.primary }} />
+                            ) : (
+                              <ChevronRightIcon sx={{ color: scheme.onSurfaceVariant }} />
+                            )}
+                          </Stack>
+                        </CardContent>
+                      </CardActionArea>
+                    </Card>
+                  );
+                })}
+                {eventsState.events.length === 0 && (
+                  <Alert severity="info">イベントがまだありません。作成してください。</Alert>
+                )}
+              </Stack>
+              <Button
+                variant="contained"
+                size="large"
+                fullWidth
+                startIcon={<AddIcon />}
+                onClick={() => setEventDialogOpen(true)}
+                sx={{
+                  mt: 3,
+                  borderRadius: '16px',
+                  backgroundColor: scheme.primaryContainer,
+                  color: scheme.onPrimaryContainer,
+                  '&:hover': { backgroundColor: scheme.primaryContainer },
+                }}
+              >
                 新しいイベントを作成
               </Button>
-              <Button onClick={() => setSetupStep('user')}>ユーザー選択に戻る</Button>
-            </Stack>
+              <Button
+                startIcon={<ArrowBackIcon />}
+                onClick={() => setSetupStep('user')}
+                sx={{ mt: 1 }}
+              >
+                ユーザー選択に戻る
+              </Button>
+            </>
           )}
         </>
       )}
@@ -1505,15 +2345,132 @@ export default function App() {
     </Paper>
   );
 
+  // M3 ナビゲーション: スマホはナビゲーションバー（高さ80、アクティブ
+  // インジケーター64x32ピル、アイコン24、ラベル label-medium、セーフエリア）、
+  // タブレットはナビゲーションレール（幅80、インジケーター56x32）。
+  const navItems: { id: TabId; label: string; Icon: typeof PointOfSaleIcon }[] = [
+    { id: 'register', label: 'レジ', Icon: PointOfSaleIcon },
+    { id: 'items', label: '頒布物', Icon: Inventory2Icon },
+    { id: 'cash', label: 'レジ金', Icon: AccountBalanceWalletIcon },
+    { id: 'history', label: '履歴', Icon: HistoryIcon },
+    { id: 'summary', label: '集計・精算', Icon: BarChartIcon },
+  ];
+  const renderNavDestination = (item: (typeof navItems)[number], rail: boolean) => {
+    const active = tab === item.id;
+    const { Icon } = item;
+    return (
+      <ButtonBase
+        key={item.id}
+        onClick={() => setTab(item.id)}
+        aria-label={item.label}
+        aria-current={active ? 'page' : undefined}
+        sx={{
+          flex: rail ? 'none' : 1,
+          width: rail ? 80 : 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '4px',
+          pt: rail ? 0 : '12px',
+          pb: rail ? 0 : '16px',
+          color: active ? scheme.onSurface : scheme.onSurfaceVariant,
+          '&:hover .nav-indicator': {
+            backgroundColor: active
+              ? scheme.secondaryContainer
+              : `color-mix(in srgb, ${scheme.onSurface} 8%, transparent)`,
+          },
+        }}
+      >
+        <Box
+          className="nav-indicator"
+          sx={{
+            width: rail ? 56 : 64,
+            height: 32,
+            borderRadius: '999px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: active ? scheme.secondaryContainer : 'transparent',
+            color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+            transform: active ? 'scaleX(1)' : 'scaleX(0.6)',
+            transition: `transform 300ms ${EASING_SPRING}, background-color 200ms ${EASING_STANDARD}`,
+          }}
+        >
+          <Icon sx={{ fontSize: 24 }} />
+        </Box>
+        <Typography
+          sx={{
+            fontSize: 12,
+            lineHeight: '16px',
+            fontWeight: active ? 700 : 500,
+            letterSpacing: '0.5px',
+          }}
+        >
+          {item.label}
+        </Typography>
+      </ButtonBase>
+    );
+  };
+  const renderNavigation = () =>
+    isTablet ? (
+      <Box
+        component="nav"
+        aria-label="メインナビゲーション"
+        sx={{
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 80,
+          zIndex: 1100,
+          backgroundColor: scheme.surface,
+          borderRight: `1px solid ${scheme.outlineVariant}`,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          pt: 'max(16px, env(safe-area-inset-top))',
+          pb: 'max(16px, env(safe-area-inset-bottom))',
+          gap: '12px',
+          overflowY: 'auto',
+        }}
+      >
+        {navItems.map((item) => renderNavDestination(item, true))}
+      </Box>
+    ) : (
+      <Box
+        component="nav"
+        aria-label="メインナビゲーション"
+        sx={{
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 1100,
+          height: 'calc(80px + env(safe-area-inset-bottom))',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          backgroundColor: scheme.surfaceContainer,
+          display: 'flex',
+          alignItems: 'stretch',
+        }}
+      >
+        {navItems.map((item) => renderNavDestination(item, false))}
+      </Box>
+    );
+
   const renderMain = () => (
-    <>
+    <Box
+      sx={{
+        ml: isTablet ? '80px' : 0,
+        pb: isTablet ? 0 : 'calc(80px + env(safe-area-inset-bottom))',
+      }}
+    >
       <AppBar position="sticky">
         <Toolbar sx={{ gap: 0.5, flexWrap: 'wrap', py: 0.5 }}>
-          <Typography variant="h6" sx={{ mr: 1 }}>コミケレジ</Typography>
+          <Typography sx={{ mr: 1, fontSize: 22, lineHeight: '28px', fontWeight: 700 }}>コミケレジ</Typography>
           <Chip
             label={mode ? MODES[mode].label : ''}
             onClick={() => setSetupStep('mode')}
-            color="secondary"
+            color="primary"
             size="small"
             sx={{
               height: 'auto',
@@ -1543,44 +2500,23 @@ export default function App() {
               size="small"
               icon={online && pending === 0 ? <CloudDoneIcon /> : <CloudOffIcon />}
               label={isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '同期済み' : 'オフライン'}
-              color={online && pending === 0 ? 'success' : 'warning'}
+              color={online && pending === 0 ? 'primary' : 'error'}
             />
           </Tooltip>
           <Tooltip title={wakeLock ? '画面消灯防止 ON' : '画面消灯防止 OFF'}>
             <IconButton color="inherit" onClick={() => setWakeLock(!wakeLock)}>
-              <ScreenLockPortraitIcon color={wakeLock ? 'secondary' : 'inherit'} />
+              <ScreenLockPortraitIcon color={wakeLock ? 'primary' : 'inherit'} />
             </IconButton>
           </Tooltip>
           <Tooltip title="ダークモード切替">
-            <IconButton
-              color="inherit"
-              onClick={() => {
-                const next = !dark;
-                setDark(next);
-                try { localStorage.setItem(DARK_KEY, next ? '1' : '0'); } catch { /* ignore */ }
-              }}
-            >
+            <IconButton color="inherit" onClick={toggleDark}>
               {dark ? <LightModeIcon /> : <DarkModeIcon />}
             </IconButton>
           </Tooltip>
         </Toolbar>
-        <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v as TabId)}
-          textColor="inherit"
-          indicatorColor="secondary"
-          variant="scrollable"
-          scrollButtons="auto"
-        >
-          <Tab value="register" label="レジ" />
-          <Tab value="items" label="頒布物" />
-          <Tab value="cash" label="レジ金" />
-          <Tab value="history" label="履歴" />
-          <Tab value="summary" label="集計・精算" />
-        </Tabs>
       </AppBar>
 
-      <Container maxWidth="lg" sx={{ py: 2, pb: cartCount > 0 && tab === 'register' && !isTablet ? 12 : 4 }}>
+      <Container maxWidth="lg" sx={{ py: 2, pb: tab === 'register' && cartCount > 0 && !isTablet ? 12 : 4 }}>
         {isDemo && (
           <Alert
             severity="warning"
@@ -1609,13 +2545,25 @@ export default function App() {
                     const inCart = cart[item.id] ?? 0;
                     return (
                       <Grid key={item.id} size={{ xs: 6, sm: 4, lg: 3 }}>
-                        <Card variant="outlined" sx={{ opacity: soldOut ? 0.5 : 1, height: '100%' }}>
+                        <Card
+                          variant="outlined"
+                          sx={{
+                            opacity: soldOut ? 0.5 : 1,
+                            height: '100%',
+                            borderRadius: inCart > 0 ? '28px' : '12px',
+                            borderColor: inCart > 0 ? scheme.primary : scheme.outlineVariant,
+                            borderWidth: inCart > 0 ? 2 : 1,
+                            backgroundColor: inCart > 0
+                              ? scheme.primaryContainer
+                              : scheme.surfaceContainerLow,
+                          }}
+                        >
                           <CardActionArea onClick={() => addToCart(item)} disabled={soldOut} sx={{ height: '100%' }}>
                             <CardContent>
                               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                                 {item.name}
                               </Typography>
-                              <Typography variant="h6" color="primary">{yen(item.price)}</Typography>
+                              <Typography sx={{ fontSize: 22, lineHeight: '28px', fontWeight: 700, color: scheme.primary }}>{yen(item.price)}</Typography>
                               <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
                                 <Chip size="small" label={`受取: ${item.recipient}`} />
                                 <Chip
@@ -1660,6 +2608,7 @@ export default function App() {
                 label="アーカイブ済みも表示"
               />
             </Stack>
+            <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
             <List>
               {visibleItems.map((item) => {
                 const remaining = remainingStock(item, agg);
@@ -1696,6 +2645,7 @@ export default function App() {
                 );
               })}
             </List>
+            </Paper>
           </Stack>
         )}
 
@@ -1706,7 +2656,7 @@ export default function App() {
               <Grid container spacing={1}>
                 {DENOMINATIONS.map((d) => (
                   <Grid key={d} size={{ xs: 4, sm: 2 }}>
-                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center' }}>
+                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: '8px' }}>
                       <Typography variant="caption" color="text.secondary">{d.toLocaleString()}円</Typography>
                       <Typography variant="h6" color={(agg.drawer[String(d)] || 0) < 0 ? 'error' : undefined}>
                         {agg.drawer[String(d)] || 0}枚
@@ -1777,6 +2727,7 @@ export default function App() {
                 CSV
               </Button>
             </Stack>
+            <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
             <List>
               {[...eventData.entries].reverse().map((e) => {
                 const cancelled = agg.cancelledIds.has(e.id);
@@ -1813,6 +2764,7 @@ export default function App() {
                 );
               })}
             </List>
+            </Paper>
             {eventData.entries.length === 0 && (
               <Alert severity="info">まだ記録がありません。</Alert>
             )}
@@ -1990,22 +2942,34 @@ export default function App() {
       </Container>
 
       {tab === 'register' && cartCount > 0 && !isTablet && (
-        <Paper
-          elevation={8}
+        <Button
+          variant="contained"
+          startIcon={<ShoppingCartIcon />}
+          onClick={() => setCheckoutOpen(true)}
           sx={{
-            position: 'fixed', bottom: 0, left: 0, right: 0, p: 1.5,
-            display: 'flex', alignItems: 'center', gap: 2, zIndex: 10,
+            // M3 拡張FAB: 高さ56、shape large(16)、primary-container、
+            // ナビゲーションバー(80)+マージン16の上に配置
+            position: 'fixed',
+            right: 16,
+            bottom: 'calc(96px + env(safe-area-inset-bottom))',
+            zIndex: 1100,
+            height: 56,
+            borderRadius: '16px',
+            padding: '16px 20px',
+            backgroundColor: scheme.primaryContainer,
+            color: scheme.onPrimaryContainer,
+            fontSize: 16,
+            boxShadow:
+              '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
+            '&:hover': { backgroundColor: scheme.primaryContainer },
+            '&:active': { borderRadius: '28px' },
           }}
         >
-          <Typography variant="h6" sx={{ flex: 1 }}>
-            {cartCount}点 / {yen(cartTotal)}
-          </Typography>
-          <Button variant="contained" size="large" onClick={() => setCheckoutOpen(true)}>
-            会計へ
-          </Button>
-        </Paper>
+          会計へ {cartCount}点 / {yen(cartTotal)}
+        </Button>
       )}
-    </>
+      {renderNavigation()}
+    </Box>
   );
 
   return (
@@ -2219,6 +3183,7 @@ export default function App() {
         />
       )}
       <Snackbar
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         open={snackbar !== ''}
         autoHideDuration={3000}
         onClose={() => setSnackbar('')}
