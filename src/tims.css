@@ -27,7 +27,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tbtn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-height:44px;padding:5px 14px;border-radius:0;text-align:center;
-  color:#fff;background:var(--blue);line-height:1.25;overflow-wrap:anywhere;
+  color:#fff;background:var(--blue);line-height:1.25;overflow-wrap:break-word;word-break:keep-all;
   border-top:2px solid #fff;border-left:2px solid #b7c2d4;
   border-bottom:2px solid #1e3c3c;border-right:2px solid #31556a;
   box-shadow:inset 1px 1px 0 #98a4b8,inset -1px -1px 0 #373f46;
@@ -107,19 +107,32 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tfield-standard .tfield-input{min-height:36px;padding:4px 4px;text-align:center}
 .tselect-btn{width:100%;justify-content:space-between;min-height:44px;text-align:left}
 
-/* ---- 全画面選択（旧Selectドロップダウン） ---- */
+/* ---- 全画面選択（旧Selectドロップダウン。シェル内: 上部帯63と下部黒帯の間） ---- */
 .tselect-screen{
-  position:fixed;inset:0;bottom:calc(82px + env(safe-area-inset-bottom));z-index:100;background:var(--bg);
+  position:absolute;left:0;right:0;z-index:100;background:var(--bg);
+  top:calc(63px + env(safe-area-inset-top));
+  bottom:calc(76px + env(safe-area-inset-bottom));
   display:flex;flex-direction:column;
 }
-.tselect-screen-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
-.tselect-item{
-  display:flex;align-items:center;width:100%;min-height:48px;padding:6px 12px;
-  background:#000;color:var(--text);text-align:left;overflow-wrap:anywhere;
-  border:0;border-bottom:1px solid var(--line);
+.tselect-title-row{
+  flex-shrink:0;display:flex;align-items:center;gap:12px;
+  padding:2px 12px;border-bottom:1px solid var(--line-dim);
 }
-.tselect-item:active{background:var(--panel-dark)}
-.tselect-item-selected{background:var(--selected-bg);color:var(--selected-text);box-shadow:inset 2px 2px 0 #1e3c3c,inset -2px -2px 0 #fff}
+.tselect-code{color:#fff}
+.tselect-screen-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.tselect-grid{
+  display:grid;grid-template-columns:1fr;gap:8px;padding:12px;align-content:start;
+}
+.tselect-item{min-height:54px;width:100%;justify-content:center;text-align:center}
+@media (min-width:600px){
+  .tselect-grid{grid-template-columns:repeat(2,1fr);padding:16px}
+  .tselect-item{min-height:64px}
+}
+@media (min-width:900px){
+  .tselect-screen{bottom:calc(84px + env(safe-area-inset-bottom))}
+  .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:16px}
+  .tselect-title-row{gap:32px;padding:2px 24px}
+}
 
 /* ---- チェック・スイッチ（矩形） ---- */
 .tcheck{
@@ -159,18 +172,22 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tbtn-set-blink{animation:tbtn-set-blink 0.8s steps(1) infinite}
 @media (prefers-reduced-motion:reduce){.tbtn-set-blink{animation:none;background:#fff;color:#4141ff}}
 
-/* ---- 最下部黒帯（exe BottomPanel 800x101 の比率） ---- */
+/* ---- 最下部黒帯（exe BottomPanel 800x101: ボタン90x65、表示域286x20x3、
+   音量/明るさ36x72。スマホは表示域を潰さない幅、PCはexe比率で拡大） ---- */
 .tbottom-band{
-  flex-shrink:0;display:flex;gap:5px;align-items:stretch;
-  padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+  flex-shrink:0;display:flex;gap:4px;align-items:stretch;
+  padding:6px 5px calc(6px + env(safe-area-inset-bottom));
   background:#000;
 }
-.tbottom-btn{width:52px;min-height:64px;padding:4px 1px;flex-shrink:0}
-.tbottom-btn-register{width:44px}
+.tbottom-btn{width:62px;min-height:64px;padding:4px 1px;flex-shrink:0;font-size:14px;white-space:nowrap}
+.tbottom-btn-register{width:44px;font-size:16px}
 .tbottom-small{width:28px;min-height:64px;padding:4px 1px;flex-shrink:0}
-.tbottom-toggle{width:40px;min-height:64px;padding:4px 1px;flex-shrink:0;line-height:1.15;font-size:14px}
-.tbottom-toggle-wake{width:44px;font-size:13px}
-.tbottom-toggle span{display:block}
+.tbottom-toggle{
+  width:40px;min-height:64px;padding:4px 1px;flex-shrink:0;
+  flex-direction:column;gap:0;line-height:1.15;font-size:14px;white-space:nowrap;
+}
+.tbottom-toggle-wake{width:46px;font-size:13px}
+.tbottom-toggle span{display:block;white-space:nowrap}
 .tbottom-toggle-on{background:var(--selected-bg);color:var(--selected-text);
   border-top:2px solid #1e3c3c;border-left:2px solid #31556a;
   border-bottom:2px solid #b7c2d4;border-right:2px solid #fff;
@@ -184,6 +201,24 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tmsg-row-warn{color:var(--yellow)}
 .tmsg-row-error{background:#ff403c;color:#fff}
 .tmsg-row-ok{color:var(--green)}
+@media (min-width:600px){
+  .tbottom-band{gap:6px;padding-left:8px;padding-right:8px}
+  .tbottom-btn{width:76px;font-size:16px}
+  .tbottom-btn-register{width:60px}
+  .tbottom-toggle{width:48px}
+  .tbottom-toggle-wake{width:56px}
+  .tbottom-small{width:32px}
+  .tmsg-row{font-size:14px}
+}
+@media (min-width:900px){
+  .tbottom-band{gap:8px;padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
+  .tbottom-btn{width:90px;min-height:72px}
+  .tbottom-btn-register{width:90px}
+  .tbottom-toggle{width:56px;min-height:72px}
+  .tbottom-toggle-wake{width:72px}
+  .tbottom-small{width:36px;min-height:72px}
+  .tmsg-row{height:20px;font-size:14px}
+}
 /* ---- 操作ボタン段（下部帯の上） ---- */
 .toperation-row{
   flex-shrink:0;display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;
@@ -195,8 +230,8 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   transform:scaleX(2);transform-origin:left center;white-space:nowrap}
 
 /* 右上「初期選択」（exe上部帯右端の2行ボタン） */
-.tinitial-btn{width:56px;min-height:54px;padding:2px 1px;flex-shrink:0;line-height:1.15}
-.tinitial-btn span{display:block}
+.tinitial-btn{width:52px;height:54px;min-height:54px;padding:2px 1px;flex-shrink:0;flex-direction:column;gap:0;line-height:1.15;white-space:nowrap}
+.tinitial-btn span{display:block;white-space:nowrap}
 
 /* 遷移待ちの凹み表示中は点滅アニメーションより凹みを優先 */
 .tbtn.tbtn-pressed{animation:none;background:var(--blue-pressed);color:#fff}
@@ -230,32 +265,99 @@ table.ttable{width:100%;border-collapse:collapse;background:#000;color:#fff;font
 .tscroll-area{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .tlist-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .tcompact-stack{display:flex;flex-direction:column;gap:8px;min-height:0}
-/* ---- 上部帯（exe TopPanel 800x63: 左=時刻等3行270x58、中央=灰色パネル176x20x2段、
-   右=初期選択95x55 @x700、区切り線1x63 @x272） ---- */
+/* ---- 上部帯（exe TopPanel_Digital 800x63 の要素配置を照合:
+   左0-224=通告/規制一覧/指令情報/運行情報ボタン域→ユーザー/イベント/モード表示、
+   区切り線panel4 2x63@224、時刻ブロック224-389（hour245/minute298/second352
+   各36x18、commonLabel@281に「：　：/km/h/km」、速度299,21 54x18、
+   キロ程227,41 144x18→売上/会計数）、区切り線panel5 2x63@389、
+   故障発生394/機器情報449ボタン域→空白、灰色パネルpanel1@508,4・panel2@508,29
+   各176x20、非常通報688域→空白、初期選択54x55@746,4） ---- */
 .ttop-band{
   flex-shrink:0;background:#000;display:flex;align-items:stretch;gap:0;
   height:calc(63px + env(safe-area-inset-top));
   padding-top:env(safe-area-inset-top);
 }
-.ttop-info{flex:1;min-width:0;padding:3px 4px 3px 10px;display:flex;flex-direction:column;justify-content:center}
-.ttop-row{display:flex;align-items:baseline;gap:8px;height:18px;line-height:18px;white-space:nowrap;overflow:hidden}
-.ttop-label{color:#fff;flex-shrink:0}
+.ttop-left{
+  flex:1;min-width:0;padding:2px 6px 2px 10px;
+  display:flex;flex-direction:column;justify-content:center;
+}
+.ttop-row{display:flex;align-items:baseline;height:19px;line-height:19px;white-space:nowrap;overflow:hidden}
 .ttop-value{color:#fff;overflow:hidden;text-overflow:ellipsis}
 .ttop-value-cyan{color:var(--cyan)}
+.ttop-value-dim{color:var(--text-dim);font-size:13px}
+.ttop-clock{
+  width:104px;flex-shrink:0;border-left:2px solid var(--line-dim);
+  border-right:2px solid var(--line-dim);
+  padding:2px 6px;display:flex;flex-direction:column;justify-content:center;
+}
+.ttop-time{color:#fff;font-size:16px;line-height:19px;white-space:nowrap;letter-spacing:1px}
+.ttop-colon{margin:0 1px}
+.ttop-clock-sub{color:#fff;font-size:13px;line-height:19px;text-align:right;white-space:nowrap;overflow:hidden}
+.ttop-spacer{display:none}
 .ttop-panels{
-  width:92px;flex-shrink:0;border-left:1px solid var(--line-dim);
-  display:flex;flex-direction:column;justify-content:center;gap:5px;padding:4px 6px;
+  width:84px;flex-shrink:0;
+  display:flex;flex-direction:column;justify-content:center;gap:5px;padding:4px 4px 4px 8px;
 }
 .ttop-panel{
   height:20px;background:#475555;color:#fff;font-size:13px;line-height:20px;
   padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.ttop-initial{
-  flex-shrink:0;border-left:1px solid var(--line-dim);
-  display:flex;align-items:center;padding:4px 5px;
+.ttop-gap{display:none}
+.ttop-initial{flex-shrink:0;display:flex;align-items:center;padding:4px 4px 4px 2px}
+@media (max-width:379px){.ttop-panels{display:none}.ttop-clock{width:96px}}
+@media (min-width:600px){
+  .ttop-clock{width:150px;padding:2px 10px}
+  .ttop-time{font-size:18px;letter-spacing:3px}
+  .ttop-clock-sub{font-size:14px}
+  .ttop-panels{width:140px}
 }
-@media (max-width:379px){.ttop-panels{display:none}}
 @media (min-width:900px){
-  .ttop-info{max-width:340px}
-  .ttop-panels{width:176px;margin-left:auto}
+  /* 800幅の比率を1180パネルへ: 左28% / 時刻20.6% / 空白14.9% / 灰パネル22% / 空白7.3% / 初期6.8% */
+  .ttop-left{flex:0 0 28%;padding-left:16px}
+  .ttop-clock{width:20.6%;padding:2px 12px}
+  .ttop-time{font-size:20px;letter-spacing:4px;line-height:20px}
+  .ttop-clock-sub{font-size:15px}
+  .ttop-spacer{display:block;flex:0 0 14.9%}
+  .ttop-panels{width:22%;padding:4px 0;gap:5px}
+  .ttop-panel{height:20px;font-size:14px;padding:0 6px}
+  .ttop-gap{display:block;flex:1}
+  .ttop-initial{padding:4px 6px 4px 0}
+  .tinitial-btn{width:72px;height:55px;min-height:55px}
+}
+
+/* ---- 入力画面・広幅レイアウト ---- */
+.tscreen-body{
+  flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px;
+}
+.tscreen-body-inner{width:100%}
+.tcounts-table td{height:36px;padding:1px 6px}
+.tcounts-table tr.tover td{color:var(--red)}
+.tcount-ctrl{display:inline-flex;align-items:center;gap:4px}
+.tcount-ctrl .ticon-btn{width:38px;min-width:38px;height:34px;min-height:34px;padding:0}
+.tcount-ctrl .tfield{width:56px}
+.tcount-ctrl .tfield-input{min-height:34px;height:34px;padding:2px 4px;text-align:center}
+.tcount-ctrl .tfield-input:focus{padding:1px 3px}
+@media (min-width:900px){
+  .tscreen-body{padding:12px 16px}
+  .tform-stack{
+    display:grid!important;grid-template-columns:minmax(320px,5fr) minmax(420px,7fr);
+    gap:12px 16px!important;align-items:start;align-content:start;
+  }
+  .tform-stack>*{min-width:0}
+  .tform-stack>.tcounts-editor{grid-row:span 2}
+  .tform-stack>.talert{grid-column:1/-1}
+  .tfield-input,.tselect-btn{min-height:48px}
+  .toperation-row{padding:8px 16px}
+  .toperation-row .tbtn{min-width:105px;min-height:46px}
+  .tcash-layout{
+    display:grid!important;grid-template-columns:minmax(360px,5fr) minmax(420px,7fr);
+    grid-template-rows:auto 1fr;gap:12px 16px!important;align-items:start;
+  }
+  .tcash-layout>*{min-width:0}
+  .tcash-layout>:first-child{grid-row:1/3}
+  .tsummary-layout{
+    display:grid!important;grid-template-columns:1fr 1fr;
+    gap:12px 16px!important;align-items:start;align-content:start;
+  }
+  .tsummary-layout>*{min-width:0}
 }

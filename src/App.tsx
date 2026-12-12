@@ -309,8 +309,8 @@ function ScreenTitleRow(props: { code: string; title: string }) {
   return (
     <Box
       sx={{
-        flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.5,
-        px: 1.5, py: 0.25, borderBottom: `1px solid ${TIMS.lineDim}`,
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: { xs: 1.5, md: 4 },
+        px: { xs: 1.5, md: 3 }, py: 0.25, borderBottom: `1px solid ${TIMS.lineDim}`,
       }}
     >
       <Typography sx={{ fontSize: 16, color: '#ffffff' }}>{props.code}</Typography>
@@ -321,8 +321,8 @@ function ScreenTitleRow(props: { code: string; title: string }) {
 
 function ScreenBody(props: { children: React.ReactNode }) {
   return (
-    <Box data-screen-body sx={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', px: 1, py: 1 }}>
-      <Box sx={{ maxWidth: 720, mx: 'auto' }}>{props.children}</Box>
+    <Box data-screen-body className="tscreen-body">
+      <Box className="tscreen-body-inner">{props.children}</Box>
     </Box>
   );
 }
@@ -408,47 +408,63 @@ function CountsEditor(props: {
     const next = { ...value, [String(denom)]: Math.max(0, Math.trunc(n) || 0) };
     props.onChange(next);
   };
+  const hasMax = props.maxCounts !== undefined;
   return (
-    <Box>
+    <Box className="tcounts-editor">
       {props.label && (
         <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{props.label}</Typography>
       )}
-      <Grid container spacing={1}>
-        {DENOMINATIONS.map((d) => {
-          const count = value[String(d)] || 0;
-          const max = props.maxCounts ? props.maxCounts[String(d)] || 0 : undefined;
-          const over = max !== undefined && count > max;
-          return (
-            <Grid key={d} size={{ xs: 4, sm: 4 }}>
-              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: 0, borderColor: over ? 'error.main' : undefined }}>
-                <Typography variant="caption" color={over ? 'error' : 'text.secondary'}>
-                  {d.toLocaleString()}円{max !== undefined ? ` / 在庫${max}` : ''}
-                </Typography>
-                <Stack direction="row" alignItems="center" justifyContent="space-between">
-                  <IconButton size="small" onClick={() => setCount(d, count - 1)} disabled={count <= 0}>
-                    <RemoveIcon />
-                  </IconButton>
-                  <TextField
-                    size="small"
-                    variant="standard"
-                    type="number"
-                    value={count}
-                    onChange={(e) => setCount(d, Number(e.target.value))}
-                    inputProps={{ min: 0, inputMode: 'numeric', style: { textAlign: 'center', width: 38 } }}
-                    error={over}
-                  />
-                  <IconButton size="small" onClick={() => setCount(d, count + 1)}>
-                    <AddIcon />
-                  </IconButton>
-                </Stack>
-              </Paper>
-            </Grid>
-          );
-        })}
-      </Grid>
-      <Typography variant="body2" sx={{ mt: 0.5, textAlign: 'right' }}>
-        合計 <b>{yen(countsTotal(value))}</b>
-      </Typography>
+      <div className="ttable-wrap">
+        <table className="ttable tcounts-table">
+          <thead>
+            <tr>
+              <th className="num">金種</th>
+              <th className="ctr">枚数</th>
+              {hasMax && <th className="num">在庫</th>}
+              <th className="num">金額</th>
+            </tr>
+          </thead>
+          <tbody>
+            {DENOMINATIONS.map((d) => {
+              const count = value[String(d)] || 0;
+              const max = hasMax ? props.maxCounts![String(d)] || 0 : undefined;
+              const over = max !== undefined && count > max;
+              return (
+                <tr key={d} className={over ? 'tover' : undefined}>
+                  <td className="num">{d.toLocaleString()}円</td>
+                  <td className="ctr">
+                    <span className="tcount-ctrl">
+                      <IconButton size="small" aria-label={`${d.toLocaleString()}円を1枚減らす`} onClick={() => setCount(d, count - 1)} disabled={count <= 0}>
+                        <RemoveIcon />
+                      </IconButton>
+                      <TextField
+                        size="small"
+                        variant="standard"
+                        type="number"
+                        value={count}
+                        onChange={(e) => setCount(d, Number(e.target.value))}
+                        inputProps={{ min: 0, inputMode: 'numeric', 'aria-label': `${d.toLocaleString()}円の枚数` }}
+                        error={over}
+                      />
+                      <IconButton size="small" aria-label={`${d.toLocaleString()}円を1枚増やす`} onClick={() => setCount(d, count + 1)}>
+                        <AddIcon />
+                      </IconButton>
+                    </span>
+                  </td>
+                  {hasMax && <td className="num">{max}枚</td>}
+                  <td className="num">{yen(d * count)}</td>
+                </tr>
+              );
+            })}
+            <tr className="ttotal">
+              <td>合計</td>
+              <td />
+              {hasMax && <td />}
+              <td className="num">{yen(countsTotal(value))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </Box>
   );
 }
@@ -482,11 +498,12 @@ function UserSelect(props: {
   onChange: (u: string) => void;
   label: string;
   disabled?: boolean;
+  code?: string;
 }) {
   return (
     <FormControl fullWidth disabled={props.disabled}>
       <InputLabel>{props.label}</InputLabel>
-      <Select label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+      <Select code={props.code} label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
         {(props.users.includes(props.value) ? props.users : [...props.users, props.value]).map((u) => (
           <MenuItem key={u} value={u}>{u}</MenuItem>
         ))}
@@ -525,7 +542,7 @@ function UserNameScreen(props: {
   return (
     <FullScreen code="C07AC" title={props.title} onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <TextField
             label="ユーザー名"
             value={name}
@@ -716,7 +733,7 @@ function CheckoutScreen(props: {
   return (
     <FullScreen code="C01AA" title={`会計 — 合計 ${yen(props.total)}`} onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <div className="ttable-wrap">
             <table className="ttable">
               <thead><tr><th>頒布物</th><th className="num">単価</th><th className="num">数量</th><th className="num">金額</th></tr></thead>
@@ -810,8 +827,8 @@ function ReserveScreen(props: {
   return (
     <FullScreen code="C07AF" title="準備金・予備金を追加" onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
-          <UserSelect users={props.users} value={target} onChange={setTarget} label="入れた人（対象ユーザー）" />
+        <Stack spacing={1} className="tform-stack">
+          <UserSelect users={props.users} value={target} onChange={setTarget} label="入れた人（対象ユーザー）" code="C07AF" />
           <CountsEditor label="入れる金種" value={counts} onChange={setCounts} />
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
         </Stack>
@@ -875,13 +892,14 @@ function WithdrawScreen(props: {
   return (
     <FullScreen code="C07BA" title={props.settlement ? '配分の支払いを記録' : '途中出金'} onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <UserSelect
             users={props.users}
             value={target}
             onChange={setTarget}
             label={props.settlement ? '配分を渡す人（対象ユーザー）' : '出金する人（対象ユーザー）'}
             disabled={!!props.settlement}
+            code="C07BA"
           />
           <Alert severity="info">
             {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋モード間受入−送出）'}:{' '}
@@ -981,16 +999,16 @@ function AdjustScreen(props: {
   return (
     <FullScreen code="C07BB" title="調整（経費・現金過不足）" onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <FormControl fullWidth size="small">
             <InputLabel>種別</InputLabel>
-            <Select label="種別" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <Select code="C07BB" label="種別" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <MenuItem value="expense">経費支出（レジから出す・負担者の配分が減る）</MenuItem>
               <MenuItem value="shortage">現金不足（実物が台帳より少ない・負担者の配分が減る）</MenuItem>
               <MenuItem value="surplus">現金余剰（実物が台帳より多い・対象者の配分が増える）</MenuItem>
             </Select>
           </FormControl>
-          <UserSelect users={props.users} value={target} onChange={setTarget} label="負担者／対象ユーザー" />
+          <UserSelect users={props.users} value={target} onChange={setTarget} label="負担者／対象ユーザー" code="C07BB" />
           <CountsEditor
             label="対象の金種"
             value={counts}
@@ -1084,13 +1102,14 @@ function TransferScreen(props: {
   return (
     <FullScreen code="C07BD" title={props.settlement ? '配分を他モードへ受け渡し' : '他モードへ受け渡し'} onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <Alert severity="info">
             相手モードのイベントへ現金を渡し、両モードにペアで記録します。
           </Alert>
           <FormControl fullWidth size="small">
             <InputLabel>相手モード</InputLabel>
             <Select
+              code="C07BD"
               label="相手モード"
               value={toMode}
               onChange={(e) => {
@@ -1115,6 +1134,7 @@ function TransferScreen(props: {
             <FormControl fullWidth size="small">
               <InputLabel>受け入れ先イベント（{MODES[toMode].label}）</InputLabel>
               <Select
+                code="C07BD"
                 label={`受け入れ先イベント（${MODES[toMode].label}）`}
                 value={toEventId}
                 onChange={(e) => setToEventId(e.target.value)}
@@ -1131,6 +1151,7 @@ function TransferScreen(props: {
             onChange={setTarget}
             label="配分を受け取る人（対象ユーザー）"
             disabled={!!props.settlement}
+            code="C07BD"
           />
           <Alert severity="info">
             {target} のこのイベントでの{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金＋調整＋受入−送出）'}:{' '}
@@ -1225,7 +1246,7 @@ function ItemScreen(props: {
   return (
     <FullScreen code="C07AB" title={props.initial ? '頒布物を編集' : '頒布物を登録'} onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <TextField label="名称" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField
             label="価格（円）" type="number" value={price}
@@ -1243,7 +1264,7 @@ function ItemScreen(props: {
               inputProps={{ min: 0, inputMode: 'numeric' }}
             />
           )}
-          <UserSelect users={props.users} value={recipient} onChange={setRecipient} label="売上を受け取る人" />
+          <UserSelect users={props.users} value={recipient} onChange={setRecipient} label="売上を受け取る人" code="C07AB" />
           {props.initial && (
             <Alert severity="info">価格・受取人の変更は過去の売上には遡及しません。</Alert>
           )}
@@ -1291,7 +1312,7 @@ function EventScreen(props: {
   return (
     <FullScreen code="C07AE" title="イベントを作成" onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1}>
+        <Stack spacing={1} className="tform-stack">
           <TextField label="イベント名（例: C109）" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
           {props.sharedCatalog ? (
@@ -1304,6 +1325,7 @@ function EventScreen(props: {
           <FormControl fullWidth size="small">
             <InputLabel>頒布物をコピーする元イベント（任意）</InputLabel>
             <Select
+              code="C07AE"
               label="頒布物をコピーする元イベント（任意）"
               value={copyFrom}
               onChange={(e) => setCopyFrom(e.target.value)}
@@ -1627,7 +1649,7 @@ export default function App() {
 
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
-    <Box className="tscroll-area" sx={{ width: '100%', maxWidth: 960, mx: 'auto', px: 1, py: 1, alignSelf: 'center' }}>
+    <Box className="tscroll-area" sx={{ width: '100%', px: { xs: 1, md: 2 }, py: 1 }}>
       {isDemo && <Alert severity="warning" sx={{ mb: 1 }}>デモモード</Alert>}
       {effectiveStep === 'mode' && (
         <>
@@ -1648,7 +1670,7 @@ export default function App() {
                     }}
                   >
                     <CardActionArea
-                      sx={{ height: '100%', minHeight: 60 }}
+                      sx={{ height: '100%', minHeight: { xs: 60, md: 110 } }}
                       aria-pressed={selected}
                       onClick={() => setPendingMode(m)}
                     >
@@ -1688,7 +1710,7 @@ export default function App() {
                     }}
                   >
                     <CardActionArea
-                      sx={{ height: '100%', minHeight: 54 }}
+                      sx={{ height: '100%', minHeight: { xs: 54, md: 88 } }}
                       aria-pressed={selected}
                       onClick={() => setPendingUser(u.name)}
                     >
@@ -1759,12 +1781,12 @@ export default function App() {
             </Stack>
           ) : (
             <>
-              <Stack spacing={1}>
+              <Grid container spacing={1}>
                 {eventsState.events.filter((e) => !e.archived).map((ev) => {
                   const selected = ev.id === pendingEvent;
                   return (
+                    <Grid key={ev.id} size={{ xs: 12, sm: 6, md: 4 }}>
                     <Card
-                      key={ev.id}
                       variant="outlined"
                       sx={{
                         borderRadius: 0,
@@ -1775,7 +1797,7 @@ export default function App() {
                       }}
                     >
                       <CardActionArea
-                        sx={{ minHeight: 54 }}
+                        sx={{ minHeight: { xs: 54, md: 88 } }}
                         aria-pressed={selected}
                         onClick={() => setPendingEvent(ev.id)}
                       >
@@ -1792,12 +1814,13 @@ export default function App() {
                         </CardContent>
                       </CardActionArea>
                     </Card>
+                    </Grid>
                   );
                 })}
-                {eventsState.events.length === 0 && (
-                  <Alert severity="info">イベントがありません</Alert>
-                )}
-              </Stack>
+              </Grid>
+              {eventsState.events.length === 0 && (
+                <Alert severity="info" sx={{ mt: 1 }}>イベントがありません</Alert>
+              )}
               <Button
                 variant="contained"
                 size="large"
@@ -2061,7 +2084,7 @@ export default function App() {
                 <Button
                   fullWidth
                   onClick={() => blinkThen(item.onClick)}
-                  sx={{ minHeight: 64, fontSize: 16, letterSpacing: '0.2em' }}
+                  sx={{ minHeight: { xs: 64, md: 88 }, fontSize: 16, letterSpacing: '0.2em' }}
                 >
                   {item.label}
                 </Button>
@@ -2185,7 +2208,7 @@ export default function App() {
         )}
 
         {tab === 'cash' && (
-          <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
+          <Stack spacing={1} className="tcash-layout" sx={{ flex: 1, minHeight: 0 }}>
             <Paper variant="outlined" sx={{ p: 1, flexShrink: 0 }}>
               <Typography variant="h6" sx={{ mb: 0.5 }}>レジ金 — 合計 {yen(agg.drawerTotal)}</Typography>
               <div className="ttable-wrap">
@@ -2316,7 +2339,7 @@ export default function App() {
         )}
 
         {tab === 'summary' && (
-          <Stack spacing={1} className="tscroll-area">
+          <Stack spacing={1} className="tscroll-area tsummary-layout">
             <Paper variant="outlined" sx={{ p: 1 }}>
               <Typography variant="h6" sx={{ mb: 0.5 }}>
                 売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
@@ -2731,38 +2754,49 @@ export default function App() {
           flexDirection: 'column',
           backgroundColor: TIMS.bg,
           overflow: 'hidden',
+          position: 'relative',
           filter: `brightness(${BRIGHTNESS_LEVELS[brightnessIdx]})`,
         }}
       >
-        {/* 上部帯（exe TopPanel 800x63: 左=時刻等の3行、中央=灰色パネル2段、
-            右端=初期選択95x55。区切り線あり。文言はレジ用にアレンジ） */}
+        {/* 上部帯（exe TopPanel_Digital 800x63 の要素配置:
+            左224=通告等のボタン域→ユーザー/イベント表示、区切り線2px@224、
+            時刻ブロック224-389（時分秒＋速度/キロ程の位置→売上/会計数）、
+            区切り線@389、灰色パネル176x20x2段@508、初期選択54x55@746） */}
         <Box component="header" className="ttop-band">
-          <Box className="ttop-info">
+          <Box className="ttop-left">
             <Box className="ttop-row">
-              <span className="ttop-label">時刻</span>
-              <span className="ttop-value">
-                {pad2(now.getHours())}：{pad2(now.getMinutes())}：{pad2(now.getSeconds())}
-              </span>
-            </Box>
-            <Box className="ttop-row">
-              <span className="ttop-label">ユーザー</span>
               <span className="ttop-value ttop-value-cyan">{user ?? '----'}</span>
             </Box>
             <Box className="ttop-row">
-              <span className="ttop-label">イベント</span>
-              <span className="ttop-value">
-                {currentEvent ? `${currentEvent.name} ${currentEvent.date}` : '----'}
+              <span className="ttop-value">{currentEvent ? currentEvent.name : '----'}</span>
+            </Box>
+            <Box className="ttop-row">
+              <span className="ttop-value ttop-value-dim">
+                {mode === 'maku' ? 'まくｩｻｧゴハまもLabo' : mode === 'yakiri' ? '矢切ディスカッション統括部' : mode === 'yakiri-kansai' ? '矢切ディスカッション関西支部' : 'モード未選択'}
               </span>
             </Box>
           </Box>
+          <Box className="ttop-clock" aria-label="時刻">
+            <Box className="ttop-time">
+              {pad2(now.getHours())}<span className="ttop-colon">:</span>{pad2(now.getMinutes())}<span className="ttop-colon">:</span>{pad2(now.getSeconds())}
+            </Box>
+            <Box className="ttop-clock-sub">
+              {currentEvent ? `売上 ${yen(agg.totalSales)}` : '売上 ----'}
+            </Box>
+            <Box className="ttop-clock-sub ttop-value-dim">
+              {currentEvent ? `${agg.saleCount}会計` : '----'}
+            </Box>
+          </Box>
+          <Box className="ttop-spacer" aria-hidden="true" />
           <Box className="ttop-panels" aria-hidden="true">
             <Box className="ttop-panel">
               {mode === 'maku' ? 'まく' : mode === 'yakiri' ? '統括部' : mode === 'yakiri-kansai' ? '関西支部' : 'モード未選択'}
             </Box>
             <Box className="ttop-panel">
-              {isDemo ? 'デモモード' : currentEvent ? `売上 ${yen(agg.totalSales)}` : 'コミケレジ'}
+              {isDemo ? 'デモモード' : currentEvent ? currentEvent.date : 'コミケレジ'}
             </Box>
           </Box>
+          <Box className="ttop-gap" aria-hidden="true" />
           <Box className="ttop-initial">
             <Button
               className="tinitial-btn"
@@ -2782,8 +2816,8 @@ export default function App() {
         <Box
           sx={{
             flexShrink: 0,
-            display: 'flex', alignItems: 'center', gap: 1.5,
-            px: 1.5, py: 0.25,
+            display: 'flex', alignItems: 'center', gap: { xs: 1.5, md: 4 },
+            px: { xs: 1.5, md: 3 }, py: 0.25,
             borderBottom: `1px solid ${TIMS.lineDim}`,
           }}
         >

@@ -489,10 +489,12 @@ export function MenuItem(props: { value: string; children?: React.ReactNode }) {
   return <>{props.children}</>;
 }
 
-/** 選択はドロップダウンではなく全画面の選択画面で行う（TIMS方式） */
+/** 選択はドロップダウンではなく全画面の選択画面で行う（TIMS方式）。
+ * シェル内（上部帯と下部黒帯の間）に画面コード＋平体タイトル付きで出し、
+ * 選択肢はexeの選択画面同様ベベルボタンの格子、選択中は黄色地凹み。 */
 export function Select(
   props: {
-    label?: string; value: string; disabled?: boolean;
+    label?: string; value: string; disabled?: boolean; code?: string;
     onChange?: (e: { target: { value: string } }) => void;
     children?: React.ReactNode;
   },
@@ -509,28 +511,29 @@ export function Select(
   if (open) {
     return (
       <div className="tselect-screen" role="dialog" aria-label={props.label}>
-        <div
-          style={{
-            flexShrink: 0, display: 'flex', alignItems: 'center', gap: 12,
-            padding: '4px 12px', borderBottom: '1px solid var(--line-dim)',
-          }}
-        >
+        <div className="tselect-title-row">
+          <span className="tselect-code">{props.code ?? 'C07AA'}</span>
           <span className="ttitle">{props.label ?? '選択'}</span>
         </div>
         <div className="tselect-screen-body">
-          {items.map((i) => (
-            <button
-              key={i.value}
-              type="button"
-              className={['tselect-item', i.value === (pending ?? props.value) ? 'tselect-item-selected' : ''].join(' ')}
-              aria-pressed={i.value === (pending ?? props.value)}
-              onClick={() => setPending(i.value)}
-            >
-              {i.label}
-            </button>
-          ))}
+          <div className="tselect-grid">
+            {items.map((i) => {
+              const selected = i.value === (pending ?? props.value);
+              return (
+                <button
+                  key={i.value}
+                  type="button"
+                  className={['tbtn', 'tselect-item', selected ? 'tbtn-selected' : ''].join(' ')}
+                  aria-pressed={selected}
+                  onClick={() => setPending(i.value)}
+                >
+                  {i.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="toperation-row" style={{ justifyContent: 'flex-end' }}>
+        <div className="toperation-row">
           <button
             type="button"
             className={press.pressed && pressKey === 'back' ? 'tbtn tbtn-pressed' : 'tbtn'}
