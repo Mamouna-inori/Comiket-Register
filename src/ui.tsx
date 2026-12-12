@@ -1,6 +1,6 @@
 // 自前UIコンポーネント（E233系TIMSモニタ再現）。MUI/Emotionは使わない。
 // 見た目は tims.css の単色ベベルボタン・スレート地・黒帯で構成する。
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * exeの_Blinkは押下ボタン自体の点滅ではない。選択肢を押すと設定ボタン
@@ -28,6 +28,149 @@ export function usePressTransition() {
     timers.current.push(window.setTimeout(() => { busy.current = false; fn(); }, 240));
   };
   return { pressed, run };
+}
+
+/** 短いタップでも凹みが見える最低保持時間（遷移系の凹み160msと揃える） */
+export const PRESS_HOLD_MS = 160;
+
+/**
+ * 全ボタン共通の凹み保持: pointerdown で凹みクラスを付け、最低
+ * PRESS_HOLD_MS の間保持してから戻す。操作自体は遅らせず（clickは通常通り）、
+ * 連打時はタイマーを張り直すだけなので妨げない。
+ * 遷移系ボタンは既存の凹み160ms→凸→遷移と重なるため見た目は変わらない。
+ * prefers-reduced-motion 時は何もしない。
+ */
+export function installPressHold(): () => void {
+  const timers = new WeakMap<HTMLElement, number>();
+  const onDown = (e: PointerEvent) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button.tbtn');
+    if (!el || el.disabled) return;
+    el.classList.add('tbtn-pressed-hold');
+    const prev = timers.get(el);
+    if (prev !== undefined) window.clearTimeout(prev);
+    timers.set(el, window.setTimeout(() => {
+      el.classList.remove('tbtn-pressed-hold');
+      timers.delete(el);
+    }, PRESS_HOLD_MS));
+  };
+  document.addEventListener('pointerdown', onDown, true);
+  return () => document.removeEventListener('pointerdown', onDown, true);
+}
+
+/** 走査（スキャン）遷移の所要時間。exeの400ms周期より少し短く、操作を塞がない長さ */
+export const SCAN_MS = 320;
+
+/**
+ * 古いディスプレイ風の走査更新: 画面遷移時に旧画面を保持し、
+ * 上から下へクリップを進めて新画面を露出する（stepsで帯状に書き換わる）。
+ * 旧画面は遷移直前のDOMクローンをオーバーレイ表示するだけで、
+ * 新画面の操作は最初から可能（pointer-events:none）。
+ * 高速遷移時はオーバーレイを最新分に差し替えて再開する。
+ * prefers-reduced-motion 時は無効。
+ */
+export function ScanTransition(props: {
+  screenKey: string;
+  children: React.ReactNode;
+}) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const prevCloneRef = useRef<HTMLElement | null>(null);
+  const overlayCloneRef = useRef<HTMLElement | null>(null);
+  const prevKeyRef = useRef(props.screenKey);
+  const markerRef = useRef('');
+  const lastCaptureRef = useRef(0);
+  const [scanId, setScanId] = useState(0);
+  const [scanning, setScanning] = useState(false);
+
+  const reduced = () =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const capture = (force = false) => {
+    const node = contentRef.current;
+    if (!node) return;
+    const now = performance.now();
+    if (!force && now - lastCaptureRef.current < 400) return;
+    lastCaptureRef.current = now;
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('id');
+    clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    clone.setAttribute('aria-hidden', 'true');
+    clone.setAttribute('inert', '');
+    prevCloneRef.current = clone;
+  };
+
+  const startScan = () => {
+    if (reduced() || !prevCloneRef.current) return;
+    overlayCloneRef.current = prevCloneRef.current;
+    setScanning(true);
+    setScanId((id) => id + 1);
+  };
+
+  // screenKey の変化＝画面遷移。描画直後（ペイント前）に旧画面を被せる
+  useLayoutEffect(() => {
+    if (prevKeyRef.current !== props.screenKey) {
+      prevKeyRef.current = props.screenKey;
+      startScan();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.screenKey]);
+
+  // Select置換・入力破棄確認など、screenKey に現れない内部遷移も拾う
+  useEffect(() => {
+    const node = contentRef.current;
+    if (!node) return;
+    const markerOf = () =>
+      node.querySelector('.tselect-screen')
+        ? 'select'
+        : node.querySelector('[data-scan-screen]')
+          ? 'discard'
+          : '';
+    markerRef.current = markerOf();
+    const observer = new MutationObserver(() => {
+      const marker = markerOf();
+      if (marker !== markerRef.current) {
+        markerRef.current = marker;
+        startScan();
+      }
+    });
+    observer.observe(node, { childList: true, subtree: true });
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 旧画面クローンを定期更新（遷移直前の状態を保持する）
+  useEffect(() => { capture(); });
+
+  // オーバーレイへ旧画面クローンを差し込み、終了後に外す
+  useLayoutEffect(() => {
+    if (!scanning) return;
+    const overlay = overlayRef.current;
+    const clone = overlayCloneRef.current;
+    if (overlay && clone) {
+      overlay.replaceChildren(clone);
+    }
+    const timer = window.setTimeout(() => setScanning(false), SCAN_MS + 40);
+    return () => window.clearTimeout(timer);
+  }, [scanning, scanId]);
+
+  return (
+    <div
+      className="tscan-wrap"
+      onPointerDownCapture={() => capture(true)}
+      onKeyDownCapture={() => capture(true)}
+    >
+      <div className="tscan-content" ref={contentRef}>
+        {props.children}
+      </div>
+      {scanning && (
+        <>
+          <div key={scanId} className="tscan-overlay" ref={overlayRef} aria-hidden="true" />
+          <div key={`line-${scanId}`} className="tscan-line" aria-hidden="true" />
+        </>
+      )}
+    </div>
+  );
 }
 
 type Sx = Record<string, unknown>;

@@ -124,8 +124,17 @@ function seedDemo(): DemoData {
       recipient: 'まもうな', updatedAt: now, updatedBy: 'まもうな',
     },
     'demo-item-2': {
-      id: 'demo-item-2', name: '既刊セット', price: 1500, stock: 20,
+      id: 'demo-item-2', name: '既刊', price: 1500, stock: 20,
       recipient: 'Azusa', updatedAt: now, updatedBy: 'Azusa',
+    },
+    'demo-set-1': {
+      id: 'demo-set-1', name: '新刊＋ステッカーセット', price: 1200, stock: null,
+      recipient: 'まもうな', kind: 'set',
+      components: [
+        { itemId: 'demo-item-1', qty: 1 },
+        { itemId: 'demo-item-3', qty: 1 },
+      ],
+      updatedAt: now, updatedBy: 'まもうな',
     },
     'demo-item-3': {
       id: 'demo-item-3', name: 'ステッカー', price: 300, stock: null,

@@ -133,16 +133,16 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tselect-code{color:#fff}
 .tselect-screen-body{flex:1;min-height:0;overflow:hidden}
 .tselect-grid{
-  display:grid;grid-template-columns:1fr;gap:8px;padding:12px;align-content:start;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px;align-content:start;
 }
-.tselect-item{height:54px;width:100%;justify-content:center;text-align:center;overflow:hidden}
+.tselect-item{height:54px;width:100%;min-width:0;justify-content:center;text-align:center;overflow:hidden}
 @media (min-width:600px){
-  .tselect-grid{grid-template-columns:repeat(2,1fr)}
+  .tselect-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tselect-item{height:64px}
 }
 @media (min-width:900px){
   .tselect-screen{bottom:calc(84px + env(safe-area-inset-bottom))}
-  .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+  .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
   .tselect-title-row{gap:32px;padding:2px 24px}
 }
 
@@ -404,23 +404,24 @@ table.tchange-table{font-size:20px}
 }
 
 /* ---- 全画面統一監査（2026-12-12）: 選択肢・頒布物も通常ボタンと同じベベル格子 ---- */
-.tchoice-btn{width:100%;height:60px;flex-direction:column;gap:2px;padding:8px;overflow:hidden}
+.tchoice-btn{width:100%;min-width:0;height:60px;flex-direction:column;gap:2px;padding:8px;overflow:hidden}
+.tchoice-btn>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tchoice-sub{color:var(--text-dim);font-size:14px}
 .tbtn-selected .tchoice-sub{color:#000}
 @media (min-width:900px){.tchoice-btn{height:88px}}
 /* レジ画面: 頒布物ベベルボタン格子＋カート黒地表。PCは全面配分 */
 .tregister-layout{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 .tregister-items{flex:1;min-height:0;overflow:hidden}
-.titem-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-content:start}
+.titem-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:start}
 .titem-btn{
-  width:100%;height:100%;min-height:104px;padding:8px 10px;
-  flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;text-align:left;
+  width:100%;min-width:0;height:56px;min-height:56px;padding:8px 10px;
+  flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;
+  text-align:left;overflow:hidden;
 }
-.titem-name{overflow-wrap:anywhere;line-height:1.3}
-.titem-price{font-size:24px;line-height:1.2;color:var(--cyan)}
-.titem-meta{color:var(--text-dim);font-size:14px;line-height:1.35;overflow-wrap:anywhere}
-.titem-cart{color:var(--yellow)}
-.tbtn-selected .titem-price,.tbtn-selected .titem-meta,.tbtn-selected .titem-cart{color:#000}
+.titem-name{flex:1;min-width:0;line-height:1.3}
+.titem-price{flex-shrink:0;font-size:20px;line-height:1.2;color:var(--cyan);white-space:nowrap}
+.titem-soldout{flex-shrink:0;color:var(--yellow);white-space:nowrap}
+.tbtn-selected .titem-price,.tbtn-selected .titem-soldout{color:#000}
 .tcart-panel{flex-shrink:0;height:46%;display:flex;flex-direction:column;padding:8px}
 .tcart-head{display:flex;align-items:center;min-height:24px;margin-bottom:6px}
 .tcart-table td{height:44px;overflow:hidden;overflow-wrap:normal;word-break:keep-all}
@@ -429,11 +430,20 @@ table.tchange-table{font-size:20px}
 .tcart-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
 .tcart-actions .tbtn{min-width:105px;min-height:46px}
 .tfunction-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-@media (min-width:600px){.titem-grid{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:600px){
+  .titem-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .titem-btn{
+    height:104px;min-height:104px;flex-direction:column;
+    align-items:stretch;justify-content:flex-start;gap:2px;
+  }
+  .titem-name{flex:none}
+  .titem-price{font-size:24px;margin-top:auto;text-align:right}
+  .titem-soldout{text-align:right}
+}
 @media (min-width:900px){
   .tregister-layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:12px}
-  .titem-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
-  .titem-btn{min-height:116px}
+  .titem-grid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+  .titem-btn{height:116px;min-height:116px}
   .tcart-panel{height:100%}
   .tfunction-row .tbtn{min-width:105px;min-height:46px}
 }
@@ -450,11 +460,11 @@ table.tchange-table{font-size:20px}
   background:var(--selected-bg);color:var(--selected-text);
   border:1px solid var(--line);font-size:20px;line-height:1.3;white-space:nowrap;
 }
-.tkeypad-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.tkeypad-keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .tkey{min-height:44px;padding:2px 1px;font-size:18px}
 .tkey-clear{grid-column:span 2;font-size:16px}
 @media (min-width:600px){
-  .tkeypad-keys{grid-template-columns:repeat(13,1fr)}
+  .tkeypad-keys{grid-template-columns:repeat(13,minmax(0,1fr))}
   .tkey{min-height:46px}
   .tkey-clear{grid-column:auto}
 }
@@ -479,9 +489,7 @@ table.tchange-table{font-size:20px}
 .tpaged-list .tlist{flex:1;min-height:0;overflow:hidden}
 .trows-52 .tlist-item{height:52px;min-height:52px;overflow:hidden}
 .trows-56 .tlist-item{height:56px;min-height:56px;overflow:hidden}
-.titem-btn{height:104px}
-@media (min-width:900px){.titem-btn{height:116px}}
-.titem-name,.titem-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titem-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* レジ金ユーザー別表: 1行52px固定（名前＋内訳1行省略）。
    td自体のdisplayは変えない（変えるとセルが壊れて行高が膨らむ） */
 .tcash-user-table td{height:52px;overflow:hidden}
@@ -495,11 +503,11 @@ table.tchange-table{font-size:20px}
   .tcash-denom-table{font-size:14px}
   .tcash-denom-table th,.tcash-denom-table td{height:20px;padding:0 6px}
   .tcash-actions{
-    display:grid;grid-template-columns:1fr 1fr;align-items:stretch;
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;
   }
   .tcash-actions .tpage-nav{grid-column:1/-1}
   .tcash-actions .toperation-spacer{display:none}
-  .tcash-actions .tbtn{width:100%}
+  .tcash-actions .tbtn{width:100%;min-width:0}
 }
 .toperation-spacer{flex:1}
 
@@ -531,4 +539,57 @@ table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
 @media (min-width:900px){
   .tsummary-user-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
     gap:12px 16px;align-items:start}
+}
+
+/* ---- セット頒布物の構成品選択（C07AB） ---- */
+.tset-components{min-width:0}
+@media (min-width:900px){.tform-stack>.tset-components{grid-column:1/-1}}
+.tset-components-table{
+  height:min(308px,calc(var(--app-height,100dvh)*0.36));
+  overflow:hidden;
+}
+.tset-components-table td{height:44px;overflow:hidden}
+.tset-components-table tr.tset-selected td{background:var(--selected-bg);color:#000}
+.tset-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- 短いタップでも凹みを見せる保持（installPressHold、160ms） ---- */
+.tbtn.tbtn-pressed-hold{
+  animation:none;background:var(--blue-pressed);color:#fff;
+  border-top:2px solid #1e3c3c;border-left:2px solid #31556a;
+  border-bottom:2px solid #b7c2d4;border-right:2px solid #fff;
+  box-shadow:inset 1px 1px 0 #373f46,inset -1px -1px 0 #98a4b8;
+}
+.tbtn.tbtn-selected.tbtn-pressed-hold{background:var(--selected-bg);color:#000}
+.tbtn-error.tbtn-pressed-hold{background:#ff403c}
+
+/* ---- 走査（スキャン）遷移: 旧画面を上から下へ書き換える ---- */
+.tscan-wrap{
+  position:relative;flex:1;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;
+}
+.tscan-content{
+  flex:1;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;
+}
+.tscan-overlay{
+  position:absolute;inset:0;z-index:20;pointer-events:none;overflow:hidden;
+  background:var(--bg);
+  animation:tscan-reveal 320ms steps(16,end) forwards;
+}
+.tscan-overlay>.tscan-content{height:100%}
+@keyframes tscan-reveal{
+  from{clip-path:inset(0 0 0 0)}
+  to{clip-path:inset(100% 0 0 0)}
+}
+.tscan-line{
+  position:absolute;left:0;right:0;height:2px;z-index:21;pointer-events:none;
+  background:var(--cyan);opacity:.55;
+  animation:tscan-line 320ms steps(16,end) forwards;
+}
+@keyframes tscan-line{
+  from{top:0}
+  to{top:100%}
+}
+@media (prefers-reduced-motion: reduce){
+  .tscan-overlay,.tscan-line{display:none}
 }

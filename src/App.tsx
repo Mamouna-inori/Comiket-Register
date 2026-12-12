@@ -4,7 +4,8 @@ import {
   CardContent, CircularProgress, Divider, EditIcon, FormControl,
   Grid, IconButton, InputLabel, List, ListItem, ListItemText, ToggleButton,
   DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
-  PageNav, ScreenNote, Select, Stack, TextField, isSelectScreenOpen, usePager,
+  PageNav, ScanTransition, ScreenNote, Select, Stack, TextField,
+  installPressHold, isSelectScreenOpen, usePager,
   Tooltip, Typography, VolumeOffIcon, VolumeUpIcon,
 } from './ui';
 import './tims.css';
@@ -23,13 +24,14 @@ import {
   usesSharedCatalog,
   countsTotal,
   emptyCounts,
+  isSetItem,
   normalizeCounts,
   yen,
 } from './lib/types';
 import { makeChange, settleAllocation } from './lib/money';
 import {
-  Aggregate, aggregate, ledgerToCsv, orderUsersSelfFirst, remainingStock,
-  settlementProgress, userItemSales,
+  Aggregate, aggregate, buildSaleLine, canAddToCart, ledgerToCsv,
+  orderUsersSelfFirst, remainingStock, settlementProgress, userItemSales,
 } from './lib/ledger';
 import {
   cancelEntry,
@@ -243,7 +245,7 @@ function FullScreen(props: {
 
   if (confirmDiscard) {
     return (
-      <Box sx={{ height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <Box data-scan-screen="discard" sx={{ height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <ScreenTitleRow code="C07CB" title="入力破棄確認" />
         <ScreenBody>
           <Typography>入力途中の内容があります。破棄して戻りますか？</Typography>
@@ -686,7 +688,11 @@ function entryAmount(e: LedgerEntry): number {
 
 function entryDetail(e: LedgerEntry): string {
   if (e.type === 'sale') {
-    return (e.items ?? []).map((l) => `${l.name}×${l.qty}`).join('、');
+    return (e.items ?? []).map((l) =>
+      l.components && l.components.length > 0
+        ? `${l.name}×${l.qty}（${l.components.map((c) => `${c.name}×${c.qty}`).join('・')}）`
+        : `${l.name}×${l.qty}`,
+    ).join('、');
   }
   if (e.type === 'cancel') return e.note ?? 'エントリを取り消し';
   if (e.type === 'transfer-out' || e.type === 'transfer-in') {
@@ -1398,39 +1404,166 @@ function ItemScreen(props: {
   users: string[];
   actor: string;
   initial: Item | null;
+  /** 新規登録時にセットとして作るか（編集時は initial の種別を引き継ぐ） */
+  initialKind?: 'set';
+  /** 構成品候補を含む全頒布物 */
+  items: Item[];
   onClose: () => void;
   onSave: (item: Item) => void;
 }) {
+  const isSet = props.initial ? isSetItem(props.initial) : props.initialKind === 'set';
   const [name, setName] = useState(props.initial?.name ?? '');
-  const [price, setPrice] = useState(props.initial?.price ?? 1000);
+  const [price, setPrice] = useState(props.initial?.price ?? (isSet ? 0 : 1000));
+  const [priceTouched, setPriceTouched] = useState(props.initial !== null);
   const [unlimited, setUnlimited] = useState(props.initial != null && props.initial.stock == null);
   const [stock, setStock] = useState(props.initial?.stock ?? 10);
   const [recipient, setRecipient] = useState(props.initial?.recipient ?? props.actor);
-  const valid = name.trim().length > 0 && price >= 0 && (unlimited || stock >= 0);
+  const [componentQty, setComponentQty] = useState<Record<string, number>>(() => {
+    const out: Record<string, number> = {};
+    for (const c of props.initial?.components ?? []) out[c.itemId] = c.qty;
+    return out;
+  });
+  // 構成品候補: 単品のみ（入れ子セット不可）。選択済みの保管品も保持のため含める
+  const candidates = props.items.filter(
+    (i) => !isSetItem(i) && i.id !== props.initial?.id &&
+      (!i.archived || (props.initial?.components ?? []).some((c) => c.itemId === i.id)),
+  );
+  const missingComponents = Object.entries(componentQty)
+    .filter(([id, qty]) => qty > 0 && !props.items.some((i) => i.id === id));
+  const selectedComponents = candidates
+    .filter((i) => (componentQty[i.id] ?? 0) > 0)
+    .map((i) => ({ item: i, qty: componentQty[i.id] }));
+  const componentTotal = selectedComponents.reduce(
+    (sum, { item, qty }) => sum + item.price * qty, 0,
+  );
+  const componentPager = usePager(candidates.length, 44, { reservedHeight: 26 });
+  const valid = name.trim().length > 0 && price >= 0 &&
+    (isSet
+      ? selectedComponents.length > 0 && missingComponents.length === 0
+      : unlimited || stock >= 0);
+  const setQty = (item: Item, qty: number) => {
+    const next = { ...componentQty, [item.id]: Math.max(0, Math.min(99, qty)) };
+    setComponentQty(next);
+    // 価格を手で触るまでは構成品合計に追随させる
+    if (!priceTouched) {
+      setPrice(candidates.reduce(
+        (sum, i) => sum + i.price * (next[i.id] ?? 0), 0,
+      ));
+    }
+  };
   return (
     <FullScreen code="C07AB" title="頒布物管理" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
-          <TextField label="名称" value={name} onChange={(e) => setName(e.target.value)} />
+          <TextField label={isSet ? 'セット名称' : '名称'} value={name} onChange={(e) => setName(e.target.value)} />
           <TextField
-            label="価格（円）" type="number" value={price}
-            onChange={(e) => setPrice(Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
+            label={isSet ? 'セット価格（円）' : '価格（円）'} type="number" value={price}
+            onChange={(e) => {
+              setPriceTouched(true);
+              setPrice(Math.max(0, Math.trunc(Number(e.target.value)) || 0));
+            }}
             inputProps={{ min: 0, inputMode: 'numeric' }}
           />
-          <ToggleButton checked={unlimited} label="在庫無制限" onChange={setUnlimited} />
-          {!unlimited && (
-            <TextField
-              label="在庫数（初期在庫）" type="number" value={stock}
-              onChange={(e) => setStock(Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
-              inputProps={{ min: 0, inputMode: 'numeric' }}
-            />
+          {isSet ? (
+            <div className="tset-components">
+              <Typography variant="subtitle2" gutterBottom>
+                構成品（単品頒布物×数量）
+                {selectedComponents.length > 0 &&
+                  `　構成品合計 ${yen(componentTotal)}`}
+              </Typography>
+              <div
+                className="ttable-wrap tset-components-table"
+                ref={componentPager.ref}
+              >
+                <table className="ttable">
+                  <thead>
+                    <tr>
+                      <th>頒布物</th>
+                      <th className="num col-price">単価</th>
+                      <th className="ctr col-count-ctrl">数量</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidates.slice(componentPager.start, componentPager.end).map((item) => {
+                      const qty = componentQty[item.id] ?? 0;
+                      return (
+                        <tr key={item.id} className={qty > 0 ? 'tset-selected' : undefined}>
+                          <td>
+                            <span className="tset-name">{item.name}{item.archived ? '（保管中）' : ''}</span>
+                          </td>
+                          <td className="num">{yen(item.price)}</td>
+                          <td className="ctr">
+                            <span className="tcount-ctrl">
+                              <IconButton
+                                size="small" aria-label={`${item.name}の構成数量を減らす`}
+                                onClick={() => setQty(item, qty - 1)}
+                              >
+                                <RemoveIcon />
+                              </IconButton>
+                              <Typography component="span" sx={{ minWidth: 28, textAlign: 'center' }}>{qty}</Typography>
+                              <IconButton
+                                size="small" aria-label={`${item.name}の構成数量を増やす`}
+                                onClick={() => setQty(item, qty + 1)}
+                              >
+                                <AddIcon />
+                              </IconButton>
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {candidates.length === 0 && (
+                      <tr><td colSpan={3}>構成品にできる単品頒布物がありません。先に単品を登録してください。</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <Box className="toperation-row" sx={{ px: 0 }}>
+                <PageNav pager={componentPager} />
+              </Box>
+              {missingComponents.length > 0 && (
+                <Alert severity="error">
+                  構成品が見つかりません（{missingComponents.length}件）。保存するには、見つからない構成品を取り除いてください。
+                  <Button
+                    size="small"
+                    className="tbtn-immediate"
+                    onClick={() => {
+                      const next = { ...componentQty };
+                      for (const [id] of missingComponents) delete next[id];
+                      setComponentQty(next);
+                    }}
+                  >
+                    見つからない構成品を取り除く
+                  </Button>
+                </Alert>
+              )}
+            </div>
+          ) : (
+            <>
+              <ToggleButton checked={unlimited} label="在庫無制限" onChange={setUnlimited} />
+              {!unlimited && (
+                <TextField
+                  label="在庫数（初期在庫）" type="number" value={stock}
+                  onChange={(e) => setStock(Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
+                  inputProps={{ min: 0, inputMode: 'numeric' }}
+                />
+              )}
+            </>
           )}
-          <UserSelect users={props.users} value={recipient} onChange={setRecipient} label="売上を受け取る人" code="C07AB" />
+          <UserSelect
+            users={props.users} value={recipient} onChange={setRecipient}
+            label={isSet ? 'セット受取人（構成品価格が全て0円の場合）' : '売上を受け取る人'}
+            code="C07AB"
+          />
         </Stack>
       </ScreenBody>
-      {props.initial && (
+      {isSet ? (
+        <ScreenNote>
+          セット在庫は構成品の残在庫から算出し、販売で構成品在庫が減ります。売上は構成品価格比で各受取人へ按分されます。
+        </ScreenNote>
+      ) : props.initial ? (
         <ScreenNote>価格・受取人の変更は過去の売上には遡及しません。</ScreenNote>
-      )}
+      ) : null}
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
@@ -1442,8 +1575,16 @@ function ItemScreen(props: {
               id: props.initial?.id ?? newId(),
               name: name.trim(),
               price,
-              stock: unlimited ? null : stock,
+              stock: isSet || unlimited ? null : stock,
               recipient,
+              ...(isSet
+                ? {
+                    kind: 'set' as const,
+                    components: selectedComponents.map(({ item, qty }) => ({
+                      itemId: item.id, qty,
+                    })),
+                  }
+                : {}),
               archived: props.initial?.archived ?? false,
               updatedAt: Date.now(),
               updatedBy: props.actor,
@@ -1468,7 +1609,14 @@ function EventScreen(props: {
   const [date, setDate] = useState(today);
   const [copyFrom, setCopyFrom] = useState<string>('');
   const copyData = copyFrom ? getEventData(copyFrom) : null;
-  const copyCount = copyFrom ? getItemsOf(copyFrom).filter((i) => !i.archived).length : 0;
+  const copySourceItems = copyFrom ? getItemsOf(copyFrom) : [];
+  const copyReferencedIds = new Set(
+    copySourceItems.filter((i) => !i.archived && isSetItem(i))
+      .flatMap((i) => (i.components ?? []).map((c) => c.itemId)),
+  );
+  const copyCount = copySourceItems.filter(
+    (i) => !i.archived || copyReferencedIds.has(i.id),
+  ).length;
   const copyLoading = copyFrom !== '' && copyData !== null && !copyData.loaded;
   return (
     <FullScreen code="C07AE" title="イベントを作成" onClose={props.onClose}>
@@ -1587,7 +1735,7 @@ export default function App() {
     counts: Counts;
     method: 'withdraw' | 'transfer';
   } | null>(null);
-  const [itemScreen, setItemScreen] = useState<Item | 'new' | null>(null);
+  const [itemScreen, setItemScreen] = useState<Item | 'new' | 'new-set' | null>(null);
   const [eventScreenOpen, setEventScreenOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
   const [userManageOpen, setUserManageOpen] = useState(false);
@@ -1637,6 +1785,9 @@ export default function App() {
     document.addEventListener('pointerdown', onDown, true);
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [soundOn]);
+
+  // 短いタップでも凹みが最低160ms見えるように（操作は遅らせない）
+  useEffect(() => installPressHold(), []);
 
   const setSelection = (next: Selection) => {
     setSelectionState(next);
@@ -1732,10 +1883,19 @@ export default function App() {
     (w) => (w >= 900 ? 96 : 68),
     { columns: (w) => (w < 600 ? 1 : w < 900 ? 2 : 3) },
   );
+  // スマホ幅は1列縦並び（名前左・価格右の1行ボタン56px）、
+  // タブレットは3列格子、PCはauto-fill格子。行高はCSSのボタン高に合わせる
   const registerPager = usePager(
     eventData.items.filter((i) => !i.archived).length,
-    (w) => (w >= 900 ? 126 : 112),
-    { gap: 8, columns: (w) => (w < 600 ? 2 : w < 900 ? 3 : Math.max(1, Math.floor((w + 10) / 240))) },
+    () => (window.innerWidth < 600 ? 56 : window.innerWidth >= 900 ? 116 : 104),
+    {
+      gap: 8,
+      columns: (w) => (window.innerWidth < 600
+        ? 1
+        : window.innerWidth < 900
+          ? 3
+          : Math.max(1, Math.floor((w + 8) / 238))),
+    },
   );
   const itemsPager = usePager(
     eventData.items.filter((i) => showArchived || !i.archived).length,
@@ -1765,20 +1925,19 @@ export default function App() {
     .map(([itemId, qty]) => {
       const item = eventData.items.find((i) => i.id === itemId);
       if (!item || qty <= 0) return null;
-      return { itemId, name: item.name, price: item.price, qty, recipient: item.recipient };
+      return buildSaleLine(item, qty, eventData.items);
     })
     .filter((l): l is SaleLine => l !== null);
   const cartTotal = cartLines.reduce((s, l) => s + l.price * l.qty, 0);
   const cartCount = cartLines.reduce((s, l) => s + l.qty, 0);
 
   const addToCart = (item: Item) => {
-    const remaining = remainingStock(item, agg);
-    const current = cart[item.id] ?? 0;
-    if (remaining !== null && current >= remaining) {
+    // 単品とセットで構成品在庫を共有するため、カート内消費も含めて判定する
+    if (!canAddToCart(item, cart, eventData.items, agg)) {
       setNotice('在庫が足りません');
       return;
     }
-    setCart({ ...cart, [item.id]: current + 1 });
+    setCart({ ...cart, [item.id]: (cart[item.id] ?? 0) + 1 });
   };
   const setCartQty = (itemId: string, qty: number) => {
     const next = { ...cart };
@@ -1856,9 +2015,28 @@ export default function App() {
     };
     writeEvent(mode, ev);
     if (copyFromId && !usesSharedCatalog(mode)) {
-      for (const item of getItemsOf(copyFromId, mode).filter((i) => !i.archived)) {
+      const sourceItems = getItemsOf(copyFromId, mode);
+      // 保管中の構成品も、コピー対象セットから参照されていれば一緒にコピーする
+      const referencedIds = new Set(
+        sourceItems.filter((i) => !i.archived && isSetItem(i))
+          .flatMap((i) => (i.components ?? []).map((c) => c.itemId)),
+      );
+      const copied = sourceItems.filter(
+        (i) => !i.archived || referencedIds.has(i.id),
+      );
+      const idMap = new Map(copied.map((i) => [i.id, newId()]));
+      for (const item of copied) {
         writeItem(ev.id, {
-          ...item, id: newId(), updatedAt: Date.now(), updatedBy: creator,
+          ...item,
+          id: idMap.get(item.id)!,
+          ...(isSetItem(item)
+            ? {
+                components: (item.components ?? [])
+                  .filter((c) => idMap.has(c.itemId))
+                  .map((c) => ({ itemId: idMap.get(c.itemId)!, qty: c.qty })),
+              }
+            : {}),
+          updatedAt: Date.now(), updatedBy: creator,
         }, mode);
       }
     }
@@ -2036,7 +2214,13 @@ export default function App() {
                   <tr key={l.itemId}>
                     <td>
                       <span className="tcart-name">{l.name}</span>
-                      <span className="tcart-recipient">{yen(l.price)} / 受取: {l.recipient}</span>
+                      {l.allocations && l.allocations.length > 0 ? (
+                        <span className="tcart-recipient">
+                          {yen(l.price)} / 按分: {l.allocations.map((a) => `${a.recipient} ${yen(a.amount)}`).join('・')}
+                        </span>
+                      ) : (
+                        <span className="tcart-recipient">{yen(l.price)} / 受取: {l.recipient}</span>
+                      )}
                     </td>
                     <td className="ctr">
                       <span className="tcount-ctrl">
@@ -2348,7 +2532,7 @@ export default function App() {
               ) : (
                 <Box className="titem-grid">
                   {visibleItems.filter((i) => !i.archived).slice(registerPager.start, registerPager.end).map((item) => {
-                    const remaining = remainingStock(item, agg);
+                    const remaining = remainingStock(item, agg, eventData.items);
                     const soldOut = remaining !== null && remaining <= 0;
                     const inCart = cart[item.id] ?? 0;
                     return (
@@ -2360,11 +2544,8 @@ export default function App() {
                         onClick={() => addToCart(item)}
                       >
                         <span className="titem-name">{item.name}</span>
+                        {soldOut && <span className="titem-soldout">完売</span>}
                         <span className="titem-price">{yen(item.price)}</span>
-                        <span className="titem-meta">
-                          受取: {item.recipient} / {remaining === null ? '在庫無制限' : soldOut ? '完売' : `残り${remaining}`}
-                          {inCart > 0 && <span className="titem-cart">　カート {inCart}</span>}
-                        </span>
                       </Button>
                     );
                   })}
@@ -2390,8 +2571,14 @@ export default function App() {
                 <ListItem><ListItemText primary="頒布物未登録　頒布物画面から登録してください" /></ListItem>
               )}
               {visibleItems.slice(itemsPager.start, itemsPager.end).map((item) => {
-                const remaining = remainingStock(item, agg);
+                const remaining = remainingStock(item, agg, eventData.items);
                 const sold = agg.items[item.id];
+                const componentNames = isSetItem(item)
+                  ? (item.components ?? []).map((c) => {
+                      const target = eventData.items.find((i) => i.id === c.itemId);
+                      return `${target?.name ?? '（不明）'}×${c.qty}`;
+                    }).join('・')
+                  : '';
                 return (
                   <ListItem
                     key={item.id}
@@ -2416,10 +2603,18 @@ export default function App() {
                     }
                   >
                     <ListItemText
-                      primary={`${item.name}${item.archived ? '（アーカイブ済み）' : ''}`}
-                      secondary={`${yen(item.price)} / 受取: ${item.recipient} / ${
-                        remaining === null ? '在庫無制限' : `残り${remaining}（初期${item.stock}）`
-                      } / 販売 ${sold?.soldQty ?? 0}点 ${yen(sold?.soldAmount ?? 0)}`}
+                      primary={`${item.name}${isSetItem(item) ? '（セット）' : ''}${item.archived ? '（アーカイブ済み）' : ''}`}
+                      secondary={isSetItem(item)
+                        ? `${yen(item.price)} / 構成: ${componentNames} / ${
+                            remaining === null ? '在庫無制限' : `残り${remaining}セット`
+                          } / 販売 ${sold?.soldQty ?? 0}点 ${yen(sold?.soldAmount ?? 0)}`
+                        : `${yen(item.price)} / 受取: ${item.recipient} / ${
+                            remaining === null ? '在庫無制限' : `残り${remaining}（初期${item.stock}）`
+                          } / 販売 ${sold?.soldQty ?? 0}点 ${yen(sold?.soldAmount ?? 0)}${
+                            (sold?.consumedQty ?? 0) > 0
+                              ? ` / セット消費 ${sold?.consumedQty}点`
+                              : ''
+                          }`}
                     />
                   </ListItem>
                 );
@@ -2431,6 +2626,9 @@ export default function App() {
               <PageNav pager={itemsPager} />
               <Box sx={{ flex: 1 }} />
               <ToggleButton checked={showArchived} label="アーカイブ済みも表示" onChange={setShowArchived} />
+              <Button startIcon={<AddIcon />} onClick={() => setItemScreen('new-set')}>
+                セットを登録
+              </Button>
               <Button variant="contained" className={visibleItems.length === 0 ? 'tbtn-set-blink' : undefined} startIcon={<AddIcon />} onClick={() => setItemScreen('new')}>
                 頒布物を登録
               </Button>
@@ -2889,7 +3087,9 @@ export default function App() {
     <ItemScreen
       users={recipientUsers}
       actor={user}
-      initial={itemScreen === 'new' ? null : itemScreen}
+      items={eventData.items}
+      initialKind={itemScreen === 'new-set' ? 'set' : undefined}
+      initial={itemScreen === 'new' || itemScreen === 'new-set' ? null : itemScreen}
       onClose={() => setItemScreen(null)}
       onSave={(item) => {
         writeItem(eventId, item, mode ?? undefined);
@@ -3063,6 +3263,26 @@ export default function App() {
   );
 
   const screenKey = effectiveStep ?? tab;
+  // 走査遷移の対象キー: サブ画面の種類まで含めて画面の同一性を表す
+  const scanKey = subScreenOpen
+    ? [
+        'sub',
+        checkoutOpen ? 'checkout' : '',
+        changeResult ? 'change' : '',
+        reserveOpen ? 'reserve' : '',
+        withdrawOpen ? 'withdraw' : '',
+        adjustOpen ? 'adjust' : '',
+        transferOpen ? 'transfer' : '',
+        settlementPay ? `settlement-${settlementPay.method}` : '',
+        itemScreen
+          ? `item-${itemScreen === 'new' || itemScreen === 'new-set' ? itemScreen : itemScreen.id}`
+          : '',
+        eventScreenOpen ? 'event' : '',
+        cancelTarget ? `cancel-${cancelTarget.id}` : '',
+        userNameScreen ? 'user-name' : '',
+        userManageOpen ? 'user-manage' : '',
+      ].join(':')
+    : screenKey;
   const renderShell = () => (
     <Box
       className="tapp-shell"
@@ -3141,6 +3361,7 @@ export default function App() {
             </Button>
           </Box>
         </Box>
+        <ScanTransition screenKey={scanKey}>
         {/* 画面タイトル行（画面コード＋緑タイトル＋同期状態）。サブ画面は自前の行を持つ */}
         {!subScreenOpen && (
         <Box
@@ -3168,6 +3389,7 @@ export default function App() {
             {renderOperationRow()}
           </>
         )}
+        </ScanTransition>
         {renderBottomBand()}
       </Box>
     </Box>

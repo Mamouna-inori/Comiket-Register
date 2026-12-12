@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aggregate, orderUsersSelfFirst, remainingStock, settlementProgress, userItemSales,
+  aggregate, allocateSetPrice, buildSaleLine, canAddToCart,
+  orderUsersSelfFirst, remainingStock, settlementProgress, userItemSales,
 } from './ledger';
 import { Item, LedgerEntry, normalizeItem } from './types';
 
@@ -123,10 +124,10 @@ describe('aggregate', () => {
     ];
     const agg = aggregate(entries, users);
     expect(userItemSales(agg, 'まもうな')).toEqual([
-      { itemId: 'a', name: '新刊', soldQty: 2, soldAmount: 2000 },
+      { itemId: 'a', name: '新刊', soldQty: 2, soldAmount: 2000, consumedQty: 0 },
     ]);
     expect(userItemSales(agg, 'Azusa')).toEqual([
-      { itemId: 'b', name: '既刊', soldQty: 1, soldAmount: 500 },
+      { itemId: 'b', name: '既刊', soldQty: 1, soldAmount: 500, consumedQty: 0 },
     ]);
     expect(userItemSales(agg, 'TS583')).toEqual([]);
   });
@@ -404,5 +405,155 @@ describe('settlementProgress（精算支払いの進捗）', () => {
     const p = settlementProgress(aggregate([], users));
     expect(p.drawerTotal).toBe(0);
     expect(p.complete).toBe(false);
+  });
+});
+
+describe('セット頒布物', () => {
+  const book: Item = {
+    id: 'book', name: '新刊', price: 1000, stock: 10,
+    recipient: 'まもうな', updatedAt: 0, updatedBy: 'まもうな',
+  };
+  const sticker: Item = {
+    id: 'sticker', name: 'ステッカー', price: 300, stock: null,
+    recipient: 'Azusa', updatedAt: 0, updatedBy: 'Azusa',
+  };
+  const set: Item = {
+    id: 'set', name: '新刊＋ステッカーセット', price: 1200, stock: null,
+    recipient: 'まもうな', kind: 'set',
+    components: [
+      { itemId: 'book', qty: 1 },
+      { itemId: 'sticker', qty: 1 },
+    ],
+    updatedAt: 0, updatedBy: 'まもうな',
+  };
+  const items = [book, sticker, set];
+
+  it('按分は最大剰余法で合計がセット価格に一致する', () => {
+    // 1200円を 1000:300 で按分 → 923.07… : 276.92… → 923 / 277
+    expect(allocateSetPrice(1200, [1000, 300])).toEqual([923, 277]);
+    expect(allocateSetPrice(1000, [1, 1, 1])).toEqual([334, 333, 333]);
+    expect(allocateSetPrice(500, [0, 0])).toEqual([0, 0]);
+    expect(allocateSetPrice(0, [1000, 300])).toEqual([0, 0]);
+  });
+
+  it('buildSaleLine は構成品と按分を受取人ごとにスナップショットする', () => {
+    const line = buildSaleLine(set, 2, items);
+    expect(line.price).toBe(1200);
+    expect(line.components).toEqual([
+      {
+        itemId: 'book', name: '新刊', qty: 1,
+        recipient: 'まもうな', price: 1000, amount: 923,
+      },
+      {
+        itemId: 'sticker', name: 'ステッカー', qty: 1,
+        recipient: 'Azusa', price: 300, amount: 277,
+      },
+    ]);
+    expect(line.allocations).toEqual([
+      { recipient: 'まもうな', amount: 923 },
+      { recipient: 'Azusa', amount: 277 },
+    ]);
+  });
+
+  it('構成品が全て0円ならセット受取人に全額配分する', () => {
+    const free: Item = { ...book, id: 'free', name: '無料ペーパー', price: 0 };
+    const freeSet: Item = {
+      ...set, id: 'free-set', price: 500, recipient: 'Azusa',
+      components: [{ itemId: 'free', qty: 2 }],
+    };
+    const line = buildSaleLine(freeSet, 1, [free, freeSet]);
+    expect(line.allocations).toEqual([{ recipient: 'Azusa', amount: 500 }]);
+  });
+
+  it('セット販売で売上按分・構成品消費が集計され、取消で戻る', () => {
+    const sale = entry({
+      id: 's1', type: 'sale',
+      items: [buildSaleLine(set, 2, items)],
+      total: 2400, received: { '1000': 2, '100': 4 }, change: {},
+    });
+    const agg = aggregate([sale], users);
+    expect(agg.users['まもうな'].sales).toBe(923 * 2);
+    expect(agg.users['Azusa'].sales).toBe(277 * 2);
+    expect(agg.items['set'].soldQty).toBe(2);
+    expect(agg.items['set'].soldAmount).toBe(2400);
+    expect(agg.items['book'].consumedQty).toBe(2);
+    expect(agg.items['book'].soldAmount).toBe(0);
+    // 配分合計 = レジ金（不変条件）
+    expect(
+      agg.users['まもうな'].allocation + agg.users['Azusa'].allocation,
+    ).toBe(agg.drawerTotal);
+    // ユーザー別頒布物売上は自分の按分だけ
+    expect(userItemSales(agg, 'Azusa')).toEqual([
+      {
+        itemId: 'set', name: '新刊＋ステッカーセット',
+        soldQty: 2, soldAmount: 277 * 2, consumedQty: 0,
+      },
+    ]);
+    // 取消で売上・消費とも戻る
+    const cancelled = aggregate(
+      [sale, entry({ id: 'c1', type: 'cancel', cancelsEntryId: 's1' })],
+      users,
+    );
+    expect(cancelled.users['まもうな'].sales).toBe(0);
+    expect(cancelled.items['book']?.consumedQty ?? 0).toBe(0);
+    expect(remainingStock(book, cancelled, items)).toBe(10);
+  });
+
+  it('セット残在庫は構成品残在庫から算出し、無制限構成品は上限にならない', () => {
+    const empty = aggregate([], users);
+    // book 10冊、sticker 無制限 → セットは10
+    expect(remainingStock(set, empty, items)).toBe(10);
+    const allUnlimited: Item = {
+      ...set, id: 'set2', components: [{ itemId: 'sticker', qty: 3 }],
+    };
+    expect(remainingStock(allUnlimited, empty, [sticker, allUnlimited])).toBeNull();
+    // 構成品が見つからなければ0
+    const broken: Item = {
+      ...set, id: 'set3', components: [{ itemId: 'gone', qty: 1 }],
+    };
+    expect(remainingStock(broken, empty, [broken])).toBe(0);
+    // 単品販売＋セット消費の両方で単品在庫が減る
+    const entries: LedgerEntry[] = [
+      entry({
+        id: 's1', type: 'sale', total: 3400,
+        items: [
+          buildSaleLine(book, 1, items),
+          buildSaleLine(set, 2, items),
+        ],
+        received: { '1000': 3, '100': 4 }, change: {},
+      }),
+    ];
+    const agg = aggregate(entries, users);
+    expect(remainingStock(book, agg, items)).toBe(10 - 1 - 2);
+    expect(remainingStock(set, agg, items)).toBe(7);
+  });
+
+  it('カート内の単品とセットで同じ構成品在庫を取り合う', () => {
+    const scarce: Item = { ...book, stock: 2 };
+    const scarceItems = [scarce, sticker, set];
+    const agg = aggregate([], users);
+    // 単品2冊がカートにあるとセットは追加できない
+    expect(canAddToCart(set, { book: 2 }, scarceItems, agg)).toBe(false);
+    expect(canAddToCart(set, { book: 1 }, scarceItems, agg)).toBe(true);
+    // セット2組がカートにあると単品は追加できない
+    expect(canAddToCart(scarce, { set: 2 }, scarceItems, agg)).toBe(false);
+    expect(canAddToCart(scarce, { set: 1 }, scarceItems, agg)).toBe(true);
+  });
+
+  it('RTDBのオブジェクト形式 components を正規化し重複を合算する', () => {
+    const raw = {
+      ...set,
+      components: {
+        0: { itemId: 'book', qty: 1 },
+        1: { itemId: 'book', qty: 2 },
+        2: { itemId: 'sticker', qty: 1 },
+      },
+    } as unknown as Item;
+    const normalized = normalizeItem(raw);
+    expect(normalized.kind).toBe('set');
+    expect(normalized.components).toEqual([
+      { itemId: 'book', qty: 3 },
+      { itemId: 'sticker', qty: 1 },
+    ]);
   });
 });

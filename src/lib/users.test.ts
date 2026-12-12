@@ -153,6 +153,43 @@ describe('collectUserNames', () => {
   });
 });
 
+describe('セット販売の改名伝播', () => {
+  const setSale: LedgerEntry = {
+    id: 'e-set', type: 'sale', createdAt: 0, actor: 'まもうな',
+    items: [{
+      itemId: 'set', name: 'セット', price: 1200, qty: 1, recipient: 'まもうな',
+      components: [
+        {
+          itemId: 'book', name: '新刊', qty: 1,
+          recipient: 'まもうな', price: 1000, amount: 923,
+        },
+        {
+          itemId: 'sticker', name: 'ステッカー', qty: 1,
+          recipient: 'Azusa', price: 300, amount: 277,
+        },
+      ],
+      allocations: [
+        { recipient: 'まもうな', amount: 923 },
+        { recipient: 'Azusa', amount: 277 },
+      ],
+    }],
+    total: 1200, received: { '1000': 1, '100': 2 }, change: {},
+  };
+
+  it('renameInEntry は按分・構成品スナップショットの受取人も書き換える', () => {
+    const renamed = renameInEntry(setSale, 'Azusa', 'あずさ');
+    expect(renamed?.items?.[0].allocations?.[1].recipient).toBe('あずさ');
+    expect(renamed?.items?.[0].components?.[1].recipient).toBe('あずさ');
+    expect(setSale.items?.[0].allocations?.[1].recipient).toBe('Azusa');
+  });
+
+  it('collectUserNames は按分だけに現れる名前も拾う', () => {
+    expect(collectUserNames(['まもうな'], [], [setSale])).toEqual([
+      'まもうな', 'Azusa',
+    ]);
+  });
+});
+
 describe('normalizePreviousNames', () => {
   it('配列・RTDBのオブジェクト化・不正値を正規化する', () => {
     expect(normalizePreviousNames(['旧名'])).toEqual(['旧名']);

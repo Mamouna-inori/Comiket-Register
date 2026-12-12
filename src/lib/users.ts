@@ -4,8 +4,11 @@ import {
   LedgerEntry,
   MODES,
   ModeId,
+  SaleAllocation,
+  SaleLine,
   UserInfo,
   ALL_MODES,
+  normalizeArray,
 } from './types';
 
 /**
@@ -208,7 +211,12 @@ export function renameInEntry(
 ): LedgerEntry | null {
   const actorHit = entry.actor === oldName;
   const targetHit = entry.target === oldName;
-  const linesHit = (entry.items ?? []).some((l) => l.recipient === oldName);
+  const lines = normalizeArray<SaleLine>(entry.items);
+  const linesHit = lines.some((l) =>
+    l.recipient === oldName ||
+    normalizeArray<SaleAllocation>(l.allocations).some((a) => a.recipient === oldName) ||
+    normalizeArray<NonNullable<SaleLine['components']>[number]>(l.components)
+      .some((c) => c.recipient === oldName));
   if (!actorHit && !targetHit && !linesHit) return null;
   return {
     ...entry,
@@ -218,9 +226,24 @@ export function renameInEntry(
       : {}),
     ...(entry.items
       ? {
-          items: entry.items.map((l) =>
-            l.recipient === oldName ? { ...l, recipient: newName } : l,
-          ),
+          items: lines.map((l) => ({
+            ...l,
+            recipient: l.recipient === oldName ? newName : l.recipient,
+            ...(l.allocations
+              ? {
+                  allocations: normalizeArray<SaleAllocation>(l.allocations).map((a) =>
+                    a.recipient === oldName ? { ...a, recipient: newName } : a),
+                }
+              : {}),
+            ...(l.components
+              ? {
+                  components: normalizeArray<
+                    NonNullable<SaleLine['components']>[number]
+                  >(l.components).map((c) =>
+                    c.recipient === oldName ? { ...c, recipient: newName } : c),
+                }
+              : {}),
+          })),
         }
       : {}),
   };
@@ -262,7 +285,13 @@ export function collectUserNames(
   }
   for (const e of entries) {
     add(e.target);
-    for (const l of e.items ?? []) add(l.recipient);
+    for (const l of normalizeArray<SaleLine>(e.items)) {
+      add(l.recipient);
+      for (const a of normalizeArray<SaleAllocation>(l.allocations)) add(a.recipient);
+      for (const c of normalizeArray<NonNullable<SaleLine['components']>[number]>(l.components)) {
+        add(c.recipient);
+      }
+    }
     add(e.actor);
   }
   return out;

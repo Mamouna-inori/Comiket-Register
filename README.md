@@ -46,7 +46,14 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
   取消はペア両方を同時に取り消す。
   レジ金画面と集計・精算画面に「他モードのイベントに残っている配分額」を表示する
 - 頒布物: 名称・価格（0円可）・在庫数（無制限可）・売上受取ユーザー。アーカイブ可。
-  価格・受取人の変更は過去売上に遡及しない（会計時にスナップショット）
+  価格・受取人の変更は過去売上に遡及しない（会計時にスナップショット）。
+  セット頒布物も登録可（頒布物画面「セットを登録」）: 既存単品×数量の組み合わせで
+  セット自体の名称・価格を持ち（価格は手で触るまで構成品合計に追随）、在庫は
+  構成品残在庫から算出（無制限構成品は上限にならない）、セット販売で構成品在庫が
+  減る（単品販売と在庫を取り合う）。売上は構成品の価格比で各受取人へ按分
+  （最大剰余法で合計一致。構成品が全て0円等の場合はセット受取人に全額）。
+  入れ子セット不可、単品⇔セット変換なし。履歴・CSV・集計・取消・共有カタログ・
+  イベントコピー（構成品ID張り替え）・改名伝播まで整合し、既存データ互換維持
 - レジ: 複数品目カート、数量変更、在庫チェック。会計画面では受け取った
   金種の枚数（10000〜1円 × −枚数＋）を入力し、実際の枚数をそのまま記録
   （金額テンキー・クイックボタン・標準構成変換は廃止）。受け取り合計と
@@ -115,14 +122,19 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
     押下でベベル反転＋沈み込み、選択中は淡黄色面#fff6c3（索引240）＋凹みベベル、
     無効時もexe同様に通常表示のまま）。選択後は次へ/設定が、入力有効時は保存/確定が
     白⇔青400ms周期で点滅して誘導する。遷移系ボタンは凹み160ms→凸に戻って80ms後に
-    遷移する（合計240ms）。下部黒帯はスマホで左62+44px・右40+46+28pxとし
+    遷移する（合計240ms）。非遷移系含め全ボタンで短いタップでも凹みを最低160ms
+    保持する（操作は遅らせない）。画面遷移時は旧画面を上から下へ320ms・16段
+    ステップで書き換える走査（スキャン）更新を再現し、新画面の操作は最初から可能
+    （prefers-reduced-motion時は凹み保持・走査とも無効）。下部黒帯はスマホで左62+44px・右40+46+28pxとし
     中央の状況表示域に幅を確保、PC幅では下部ボタン90px級・操作ボタン105x46と
     exe比率で拡大する。2行ラベルは改行位置固定。
     表・リストと金種入力はexe C07AAの黒パネル表（黒地・白罫線・白文字・見出し行・
     数値右寄せ・合計行黄文字、金種/枚数/金額）に合わせる。Select置換の選択画面は
     シェル内に画面コード付きで出し、選択肢はベベルボタン格子（選択中黄色地凹み）。
     PC/タブレット幅はパネル全面を使い入力画面・レジ金・集計を2カラム化する。
-    レジ画面の頒布物はベベルボタン格子（カート入りは黄色地凹み）、カートは黒地表＋
+    レジ画面の頒布物はベベルボタン（名前と価格のみ、カート入りは黄色地凹み、
+    完売は「完売」表示。スマホ幅は1列縦並びで名前左・価格右の1行、タブレットは
+    3列格子、PCはauto-fill格子。格子はminmax(0,1fr)で横はみ出しなし）、カートは黒地表＋
     右寄せ操作ボタン。選択肢ボタン・警告帯・入力高さ等も全画面で統一。トグル系（在庫無制限・手動金種指定等）は
     消灯防止と同じトグルボタン（ONで黄色地凹み＋ON、OFFで通常面＋OFF）。
     金額入力（出金・精算支払い・受け渡し・調整）はexe C02AA行先設定の
@@ -156,7 +168,7 @@ register/
   modes/{maku|yakiri|yakiri-kansai}/users/{userId}   … ユーザー {id, name, sortOrder, createdAt, updatedAt, updatedBy, previousNames?, sharedKey?}
   modes/{maku|yakiri|yakiri-kansai}/events/{eventId} … イベント {name, date, createdAt, createdBy, archived?}
   items/{eventId}/{itemId}               … 頒布物（maku のイベント別。矢切の旧形式分は共有カタログへ自動移行）
-  sharedItems/yakiri/{itemId}            … 統括部・関西支部共通の頒布物カタログ {name, price, stock(null=無制限。RTDBはnullを保存しないため読み取り時に欠落をnullへ正規化), recipient, archived?, updatedAt, updatedBy}
+  sharedItems/yakiri/{itemId}            … 統括部・関西支部共通の頒布物カタログ {name, price, stock(null=無制限。RTDBはnullを保存しないため読み取り時に欠落をnullへ正規化), recipient, archived?, updatedAt, updatedBy, kind?('set'), components?[{itemId,qty}]（セット時。stockはnull固定で残在庫は構成品から算出、recipientは価格比按分できない場合の受取人）}
   ledger/{eventId}/{entryId}             … 台帳エントリ（追記型、entryId はクライアント生成UUID。transfer は {transferId}-out/-in）
 ```
 
@@ -165,7 +177,7 @@ register/
 | type | 内容 |
 |---|---|
 | `reserve` | 準備金・予備金追加。`target`, `counts{金種:枚数}` |
-| `sale` | 会計。`items[{itemId,name,price,qty,recipient}]`, `total`, `received{金種:枚数}`, `change{金種:枚数}` |
+| `sale` | 会計。`items[{itemId,name,price,qty,recipient,components?,allocations?}]`（セット明細は構成品スナップショットと受取人別按分額を持つ）, `total`, `received{金種:枚数}`, `change{金種:枚数}` |
 | `withdraw` | 途中出金。`target`, `counts` |
 | `adjust` | 調整。`target`, `deltaCounts`（符号付き金種デルタ）, `amount`（配分額への加算分。通常は delta 合計と同額。お釣り差額調整では delta 空で amount=差額） |
 | `cancel` | 取消。`cancelsEntryId` を持ち、集計から対象エントリを除外 |

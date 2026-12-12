@@ -68,16 +68,57 @@ export interface EventInfo {
   archived?: boolean;
 }
 
+/** セット頒布物の構成品（既存の単品頒布物×数量） */
+export interface ItemComponent {
+  itemId: string;
+  qty: number;
+}
+
 export interface Item {
   id: string;
   name: string;
   price: number;
-  /** null = 無制限 */
+  /** null = 無制限。セットは構成品の残在庫から算出するため常に null で保存する */
   stock: number | null;
+  /**
+   * 単品: 売上受取人。
+   * セット: 構成品価格が全て0円で価格比按分できない場合の受取人（フォールバック）。
+   * 通常のセット売上は構成品価格比で各構成品の受取人へ按分される。
+   */
   recipient: string;
+  /** 'set' の場合のみセット頒布物。未設定は単品（既存データ互換） */
+  kind?: 'set';
+  /** セットの構成品（単品では未設定） */
+  components?: ItemComponent[];
   archived?: boolean;
   updatedAt: number;
   updatedBy: string;
+}
+
+export function isSetItem(item: Item): boolean {
+  return item.kind === 'set';
+}
+
+/** RTDB は配列をオブジェクト化して返す場合があるため配列系フィールドを正規化する */
+export function normalizeArray<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v as T);
+  }
+  return [];
+}
+
+export function normalizeComponents(value: unknown): ItemComponent[] {
+  const merged = new Map<string, number>();
+  for (const c of normalizeArray<ItemComponent>(value)) {
+    if (!c || typeof c.itemId !== 'string' || !c.itemId) continue;
+    const qty = Math.trunc(Number(c.qty));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    merged.set(c.itemId, (merged.get(c.itemId) ?? 0) + qty);
+  }
+  return [...merged.entries()].map(([itemId, qty]) => ({ itemId, qty }));
 }
 
 /**
@@ -89,10 +130,34 @@ export interface Item {
  */
 export function normalizeItem(item: Item): Item {
   const stock = (item as { stock?: unknown }).stock;
+  const components = normalizeComponents(
+    (item as { components?: unknown }).components,
+  );
+  const isSet = item.kind === 'set' || components.length > 0;
   return {
     ...item,
     stock: typeof stock === 'number' && Number.isFinite(stock) ? stock : null,
+    ...(isSet ? { kind: 'set' as const, components } : { kind: undefined, components: undefined }),
   };
+}
+
+/** セット販売時の構成品スナップショット（在庫消費と按分の根拠） */
+export interface SaleLineComponent {
+  itemId: string;
+  name: string;
+  /** セット1点あたりの構成数量 */
+  qty: number;
+  recipient: string;
+  /** 構成品の単価（会計時点） */
+  price: number;
+  /** セット1点あたり、この構成品へ按分された金額 */
+  amount: number;
+}
+
+/** セット1点あたりの受取人別按分額（合計はセット価格と一致） */
+export interface SaleAllocation {
+  recipient: string;
+  amount: number;
 }
 
 export interface SaleLine {
@@ -101,6 +166,10 @@ export interface SaleLine {
   price: number;
   qty: number;
   recipient: string;
+  /** セットの場合のみ: 構成品スナップショット */
+  components?: SaleLineComponent[];
+  /** セットの場合のみ: 受取人別按分（セット1点あたり） */
+  allocations?: SaleAllocation[];
 }
 
 export type EntryType =
