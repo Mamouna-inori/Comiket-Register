@@ -354,64 +354,30 @@ export function ListItemText(
   );
 }
 
-export function Checkbox(
+/**
+ * トグルボタン（下部帯の消灯防止と同じ挙動）:
+ * ONで黄色地＋凹みベベル＋ON表示、OFFで通常面＋OFF表示。押下で即切替。
+ * 旧Checkbox/SwitchはFormControlLabelのcloneElementが子のchecked/onChangeを
+ * 未指定props（undefined）で上書きし、押しても反応しなかったため廃止した。
+ */
+export function ToggleButton(
   props: {
-    checked?: boolean; disabled?: boolean;
-    onChange?: (e: { target: { checked: boolean } }) => void;
+    checked?: boolean; disabled?: boolean; label: React.ReactNode;
+    onChange?: (checked: boolean) => void;
   },
 ) {
+  const on = !!props.checked;
   return (
     <button
       type="button"
-      role="checkbox"
-      aria-checked={!!props.checked}
-      className="tcheck"
+      aria-pressed={on}
+      className={on ? 'tbtn ttoggle-btn tbtn-selected' : 'tbtn ttoggle-btn'}
       disabled={props.disabled}
-      onClick={() => props.onChange?.({ target: { checked: !props.checked } })}
+      onClick={() => props.onChange?.(!on)}
     >
-      {props.checked ? '×' : ''}
+      <span className="ttoggle-label">{props.label}</span>
+      <span className="ttoggle-state">{on ? 'ON' : 'OFF'}</span>
     </button>
-  );
-}
-
-export function Switch(
-  props: {
-    checked?: boolean; disabled?: boolean;
-    onChange?: (e: { target: { checked: boolean } }) => void;
-  },
-) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={!!props.checked}
-      className={['tswitch', props.checked ? 'tswitch-on' : ''].join(' ')}
-      disabled={props.disabled}
-      onClick={() => props.onChange?.({ target: { checked: !props.checked } })}
-    >
-      <span className="tswitch-thumb" />
-    </button>
-  );
-}
-
-export function FormControlLabel(
-  props: {
-    control: React.ReactElement; label?: React.ReactNode;
-    checked?: boolean; disabled?: boolean;
-    onChange?: (e: { target: { checked: boolean } }) => void;
-    sx?: Sx;
-  },
-) {
-  const control = React.cloneElement(props.control as React.ReactElement<Record<string, unknown>>, {
-    checked: props.checked,
-    disabled: props.disabled,
-    onChange: props.onChange,
-  });
-  return (
-    <label className="tform-label" style={sxToStyle(props.sx)}>
-      {control}
-      <span>{props.label}</span>
-    </label>
   );
 }
 
