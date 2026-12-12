@@ -8,18 +8,20 @@ import {
   MODES,
   ModeId,
   UserInfo,
+  ALL_MODES,
   normalizeCounts,
-  siblingModes,
   usesSharedCatalog,
 } from './types';
 import {
   ModeDataset,
-  SHARED_USER_KEY,
+  SHARED_USER_DEFS,
   normalizeUser,
+  planSeedMigration,
   planUserRename,
   seedUsers,
   seedUsersWithShared,
   sharedKeyOf,
+  sharedModesOf,
   sortUsers,
 } from './users';
 
@@ -81,6 +83,11 @@ function seedSharedItems(now: number): Record<string, Item> {
     'demo-shared-2': {
       id: 'demo-shared-2', name: '矢切既刊（共有カタログ）', price: 500, stock: 20,
       recipient: 'P', updatedAt: now, updatedBy: 'P',
+    },
+    // 委託頒布: maku のまもうなが統括部で売る頒布物（受取人はまもうな）
+    'demo-shared-3': {
+      id: 'demo-shared-3', name: '委託新刊（まもうな）', price: 800, stock: 10,
+      recipient: 'まもうな', updatedAt: now, updatedBy: 'まもうな',
     },
   };
 }
@@ -154,6 +161,14 @@ function seedDemo(): DemoData {
       ],
       total: 1000, received: { '1000': 1 }, change: {},
     },
+    // 委託頒布の売上（受取人は maku と共有のまもうな）
+    'demo-yakiri-entry-3': {
+      id: 'demo-yakiri-entry-3', type: 'sale', createdAt: now - 900_000, actor: 'ミチザワ',
+      items: [
+        { itemId: 'demo-shared-3', name: '委託新刊（まもうな）', price: 800, qty: 2, recipient: 'まもうな' },
+      ],
+      total: 1600, received: { '1000': 2 }, change: { '100': 4 },
+    },
   };
   const kansaiLedger: Record<string, LedgerEntry> = {
     'demo-kansai-entry-1': {
@@ -217,6 +232,32 @@ function loadDemo(): DemoData {
       }
       if (!demoData.sharedItems) {
         demoData.sharedItems = seedSharedItems(Date.now());
+        migrated = true;
+      }
+      // 旧デモデータへの移行（統括部への共有ユーザー3人の補完・委託頒布物）
+      for (const mode of Object.keys(MODES) as ModeId[]) {
+        const currents: Record<string, UserInfo> = {};
+        for (const def of SHARED_USER_DEFS) {
+          for (const m of sharedModesOf(def.key)) {
+            if (m === mode) continue;
+            const found = Object.values(demoData.users[m] ?? {}).find(
+              (u) => sharedKeyOf(m, u) === def.key,
+            );
+            if (found) currents[def.key] = found;
+          }
+        }
+        for (const w of planSeedMigration(
+          mode,
+          Object.values(demoData.users[mode] ?? {}),
+          currents,
+        )) {
+          demoData.users[mode][w.id] = w;
+          migrated = true;
+        }
+      }
+      if (!demoData.sharedItems['demo-shared-3']) {
+        demoData.sharedItems['demo-shared-3'] =
+          seedSharedItems(Date.now())['demo-shared-3'];
         migrated = true;
       }
       if (!demoData.items) demoData.items = {};
@@ -443,23 +484,71 @@ export function ensureEventsSubscription(mode: ModeId) {
   });
 }
 
-/** 他支部で共有ユーザー（ミチザワ）が改名済みなら、その現在のレコードを返す */
-function siblingSharedCurrent(mode: ModeId): UserInfo | null {
-  for (const m of siblingModes(mode)) {
-    if (m === mode) continue;
-    const fromCache = Object.values(usersCache.get(m) ?? {}).find(
-      (u) => sharedKeyOf(m, u) === SHARED_USER_KEY,
-    );
-    if (fromCache) return fromCache;
-    // 未送信の改名書き込みも拾う
-    for (const pw of pending) {
-      if (pw.path.startsWith(`register/modes/${m}/users/`)) {
-        const u = pw.value as UserInfo;
-        if (u && sharedKeyOf(m, u) === SHARED_USER_KEY) return u;
+/**
+ * 他モードでの共有ユーザーの現在レコードを sharedKey ごとに返す。
+ * 初期化・移行時に改名済みの名前を引き継ぎ、旧名を復活させないため。
+ * キャッシュと未送信キュー（改名書き込み）の両方を見る。
+ */
+function sharedCurrentsFor(mode: ModeId): Record<string, UserInfo> {
+  const currents: Record<string, UserInfo> = {};
+  for (const def of SHARED_USER_DEFS) {
+    if (!sharedModesOf(def.key).includes(mode)) continue;
+    for (const m of sharedModesOf(def.key)) {
+      if (m === mode) continue;
+      const fromCache = Object.values(usersCache.get(m) ?? {}).find(
+        (u) => sharedKeyOf(m, u) === def.key,
+      );
+      if (fromCache) {
+        currents[def.key] = fromCache;
+        break;
+      }
+      let fromPending: UserInfo | undefined;
+      for (const pw of pending) {
+        if (pw.path.startsWith(`register/modes/${m}/users/`)) {
+          const u = pw.value as UserInfo;
+          if (u && sharedKeyOf(m, u) === def.key) fromPending = u;
+        }
+      }
+      if (fromPending) {
+        currents[def.key] = fromPending;
+        break;
       }
     }
   }
-  return null;
+  return currents;
+}
+
+/**
+ * 不足している初期ユーザーを決定的IDで補う（初期化・移行）。
+ * 既に初期化済みの本番DBでも、後から追加された初期ユーザー
+ * （統括部のまもうな・Azusa・方向幕量産者）が補完される。
+ * 共有ユーザーは他モードで改名済みなら新名で補い、旧名を復活させない。
+ * サーバー確認済みスナップショットに対してだけ書き、未送信の書き込みが
+ * あるパスには触らない（改名の上書き防止）。共有先モードのユーザー一覧が
+ * まだ読み込めていない場合は、現在名が確定するまで補完を保留する。
+ */
+function runSeedMigration(mode: ModeId) {
+  if (isDemo) return;
+  const val = usersCache.get(mode);
+  if (!val || !usersLoaded.has(mode)) return;
+  const currents = sharedCurrentsFor(mode);
+  const writes = planSeedMigration(mode, Object.values(val), currents);
+  for (const u of writes) {
+    const seedKey = `${mode}/${u.id}`;
+    if (seededUserIds.has(seedKey)) continue;
+    const path = `register/modes/${mode}/users/${u.id}`;
+    if (pending.some((pw) => pw.path === path)) continue;
+    // 共有ユーザーの新規補完は、共有先の現在名が判明してから行う
+    const key = sharedKeyOf(mode, u);
+    if (key && !val[u.id] && !currents[key]) {
+      const counterpartLoaded = sharedModesOf(key)
+        .filter((m) => m !== mode)
+        .every((m) => usersLoaded.has(m));
+      if (!counterpartLoaded) continue;
+    }
+    seededUserIds.add(seedKey);
+    enqueue(path, u);
+  }
 }
 
 export function ensureUsersSubscription(mode: ModeId) {
@@ -476,23 +565,20 @@ export function ensureUsersSubscription(mode: ModeId) {
     const val = (snap.val() ?? {}) as Record<string, UserInfo>;
     usersCache.set(mode, val);
     cacheSet(key, val);
-    // 不足している初期ユーザーを決定的IDで補う（同時初期化でも冪等）。
-    // 共有ユーザーは他支部で改名済みなら新名で初期化し、旧名を復活させない。
-    // サーバー確認後にだけ書くことで、オフライン端末の古い初期値による
-    // 改名上書きを避ける（初期IDのレコードが既にあれば書かない）。
-    for (const u of seedUsersWithShared(mode, siblingSharedCurrent(mode))) {
-      const seedKey = `${mode}/${u.id}`;
-      if (!val[u.id] && !seededUserIds.has(seedKey)) {
-        seededUserIds.add(seedKey);
-        enqueue(`register/modes/${mode}/users/${u.id}`, u);
-      }
-    }
     usersLoaded.add(mode);
+    // 初期ユーザーの不足分を補う（他モードの現在名が判明した時点で
+    // 保留分も進むよう、全モード分を再評価する）
+    for (const m of ALL_MODES) runSeedMigration(m);
     notify();
   }, () => {
     usersLoaded.add(mode);
+    for (const m of ALL_MODES) runSeedMigration(m);
     notify();
   });
+  // 共有ユーザーの現在名判定・移行のため他モードも購読する
+  for (const m of ALL_MODES) {
+    if (m !== mode) ensureUsersSubscription(m);
+  }
 }
 
 export function getUsers(mode: ModeId): UsersState {
@@ -502,7 +588,7 @@ export function getUsers(mode: ModeId): UsersState {
     : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
   let users = sortUsers(Object.values(raw).map(normalizeUser));
   // オフライン初回起動・初期化送信前でも選択画面が使えるようデフォルトを表示
-  if (users.length === 0) users = seedUsersWithShared(mode, siblingSharedCurrent(mode));
+  if (users.length === 0) users = seedUsersWithShared(mode, sharedCurrentsFor(mode));
   return { users, loaded: isDemo || usersLoaded.has(mode) };
 }
 
@@ -581,7 +667,7 @@ async function fetchEventDataFresh(
   };
 }
 
-/** モードのユーザー一覧を可能な限り最新で取得する（改名の相手支部確認用） */
+/** モードのユーザー一覧を可能な限り最新で取得する（改名の共有先確認用） */
 async function fetchUsersFresh(mode: ModeId): Promise<UserInfo[]> {
   ensureUsersSubscription(mode);
   if (!isDemo) {
@@ -628,10 +714,10 @@ async function fetchSharedItemsFresh(): Promise<Item[]> {
 }
 
 /**
- * ユーザー改名。ユーザー本体を書き換えたうえで、siblingModes 全体について
+ * ユーザー改名。ユーザー本体を書き換えたうえで、全モードについて
  * 頒布物（共有カタログ含む）・台帳エントリ・イベント作成者内の旧名参照を
- * 新名へ書き換える書き込みをキューに積む。共有ユーザー（ミチザワ）は
- * 両支部のユーザーレコードも書き換える。
+ * 新名へ書き換える書き込みをキューに積む。共有ユーザーは共有先モードの
+ * ユーザーレコードも書き換える。
  * 戻り値は書き換えたレコード数（ユーザー本体を除く）。
  */
 export async function renameUser(
@@ -642,7 +728,7 @@ export async function renameUser(
 ): Promise<{ rewritten: number }> {
   if (target.name === newName) return { rewritten: 0 };
   const datasets: ModeDataset[] = [];
-  for (const m of siblingModes(mode)) {
+  for (const m of ALL_MODES) {
     const users = await fetchUsersFresh(m);
     const events = await fetchEventsFresh(m);
     const itemsByEvent: Record<string, Item[]> = {};
@@ -654,7 +740,7 @@ export async function renameUser(
     }
     datasets.push({ mode: m, users, events, itemsByEvent, entriesByEvent });
   }
-  const sharedItems = usesSharedCatalog(mode) ? await fetchSharedItemsFresh() : [];
+  const sharedItems = await fetchSharedItemsFresh();
   const plan = planUserRename({
     mode,
     target,
@@ -826,10 +912,10 @@ export function getItemsOf(eventId: string, mode?: ModeId): Item[] {
   return getEventData(eventId, mode).items;
 }
 
-// ---------- 支部間受け渡し（統括部⇔関西支部） ----------
+// ---------- モード間受け渡し（任意のモード間ペア） ----------
 
 /**
- * 支部間受け渡しをペアの台帳エントリとして両支部に書く。
+ * モード間受け渡しをペアの台帳エントリとして両モードに書く。
  * 送出側は transfer-out（出金と同等に配分・レジ金を減らす）、
  * 受入側は transfer-in（準備金投入と同等に配分・レジ金を増やす）。
  * エントリIDは transferId から決定的に作るため再送しても冪等。
@@ -880,7 +966,7 @@ export function writeTransferPair(args: {
 }
 
 /**
- * 台帳エントリの取消（逆仕訳）。支部間受け渡しの場合は相手側イベントにも
+ * 台帳エントリの取消（逆仕訳）。モード間受け渡しの場合は相手側イベントにも
  * 取消を書いてペア両方を同時に取り消す（片側だけ残さない）。
  * 相手側エントリIDは transferId から決定的に分かるため、相手側の
  * データを読み込んでいなくても取消を書ける。
@@ -902,7 +988,7 @@ export function cancelEntry(eventId: string, entry: LedgerEntry, actor: string):
     writeEntry(entry.counterpartEventId, {
       id: newId(), type: 'cancel', createdAt: Date.now(), actor,
       cancelsEntryId: counterpartEntryId,
-      note: '支部間受け渡しのペア取消',
+      note: 'モード間受け渡しのペア取消',
     });
     return true;
   }

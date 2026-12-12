@@ -5,8 +5,7 @@ import {
   MODES,
   ModeId,
   UserInfo,
-  siblingModes,
-  usesSharedCatalog,
+  ALL_MODES,
 } from './types';
 
 /**
@@ -28,54 +27,126 @@ export function seedUserId(mode: ModeId, index: number): string {
 /** 統括部・関西支部で共有するユーザー「ミチザワ」の sharedKey */
 export const SHARED_USER_KEY = 'yakiri-michizawa';
 
-/** そのモードの初期ユーザーのうち、支部間共有ユーザーの index（無ければ -1） */
-function sharedSeedIndex(mode: ModeId): number {
-  return usesSharedCatalog(mode) ? 0 : -1;
+/**
+ * モード間共有ユーザーの定義。modes は「モード -> そのモードの初期ユーザー
+ * 一覧（MODES[mode].users）での index」。
+ * - ミチザワ: 統括部⇔関西支部
+ * - まもうな・Azusa・方向幕量産者: maku⇔統括部（委託頒布のため。
+ *   関西支部には追加しない。TS583 は maku のみ）
+ */
+export const SHARED_USER_DEFS: {
+  key: string;
+  modes: Partial<Record<ModeId, number>>;
+}[] = [
+  { key: SHARED_USER_KEY, modes: { yakiri: 0, 'yakiri-kansai': 0 } },
+  { key: 'maku-yakiri-mamouna', modes: { maku: 0, yakiri: 4 } },
+  { key: 'maku-yakiri-azusa', modes: { maku: 1, yakiri: 5 } },
+  { key: 'maku-yakiri-houkoumaku', modes: { maku: 2, yakiri: 6 } },
+];
+
+/** そのモードの初期ユーザー index に対応する共有キー（無ければ undefined） */
+export function sharedKeyForSeed(mode: ModeId, index: number): string | undefined {
+  return SHARED_USER_DEFS.find((d) => d.modes[mode] === index)?.key;
+}
+
+/** 共有キーが属するモード一覧 */
+export function sharedModesOf(key: string): ModeId[] {
+  const def = SHARED_USER_DEFS.find((d) => d.key === key);
+  return def ? (Object.keys(def.modes) as ModeId[]) : [];
 }
 
 /**
- * ユーザーの支部間共有キー。sharedKey 未設定の既存レコードでも、
- * 決定的な初期ID（seed-yakiri-0 / seed-yakiri-kansai-0）なら共有扱いにする。
+ * ユーザーのモード間共有キー。sharedKey 未設定の既存レコードでも、
+ * 決定的な初期ID（seed-{mode}-{index}）なら定義表から共有扱いにする。
  */
 export function sharedKeyOf(mode: ModeId, user: UserInfo): string | undefined {
   if (user.sharedKey) return user.sharedKey;
-  const idx = sharedSeedIndex(mode);
-  if (idx >= 0 && user.id === seedUserId(mode, idx)) return SHARED_USER_KEY;
+  for (const def of SHARED_USER_DEFS) {
+    const idx = def.modes[mode];
+    if (idx !== undefined && user.id === seedUserId(mode, idx)) return def.key;
+  }
   return undefined;
 }
 
 export function seedUsers(mode: ModeId): UserInfo[] {
-  return MODES[mode].users.map((name, i) => ({
-    id: seedUserId(mode, i),
-    name,
-    sortOrder: i,
-    createdAt: 0,
-    updatedAt: 0,
-    updatedBy: '初期化',
-    ...(i === sharedSeedIndex(mode) ? { sharedKey: SHARED_USER_KEY } : {}),
-  }));
+  return MODES[mode].users.map((name, i) => {
+    const sharedKey = sharedKeyForSeed(mode, i);
+    return {
+      id: seedUserId(mode, i),
+      name,
+      sortOrder: i,
+      createdAt: 0,
+      updatedAt: 0,
+      updatedBy: '初期化',
+      ...(sharedKey ? { sharedKey } : {}),
+    };
+  });
 }
 
 /**
- * 初期化用ユーザー一覧。共有ユーザー（ミチザワ）が他支部で既に改名済みなら、
+ * 初期化用ユーザー一覧。共有ユーザーが他モードで既に改名済みなら、
  * その現在の名前・改名履歴を引き継いで初期化する（旧名で復活させない）。
+ * currents は sharedKey -> 他モードでの現在のレコード（名前・改名履歴）。
  */
 export function seedUsersWithShared(
   mode: ModeId,
-  sharedCurrent?: Pick<UserInfo, 'name' | 'previousNames'> | null,
+  currents?: Record<string, Pick<UserInfo, 'name' | 'previousNames'> | null | undefined> | null,
 ): UserInfo[] {
-  return seedUsers(mode).map((u) =>
-    u.sharedKey && sharedCurrent
+  return seedUsers(mode).map((u) => {
+    const current = u.sharedKey ? currents?.[u.sharedKey] : undefined;
+    return current
       ? {
           ...u,
-          name: sharedCurrent.name,
-          previousNames: normalizePreviousNames(sharedCurrent.previousNames),
+          name: current.name,
+          previousNames: normalizePreviousNames(current.previousNames),
         }
-      : u,
-  );
+      : u;
+  });
 }
 
-/** 名前一覧の和集合（順序保持）。支部間∪の選択肢・重複判定に使う */
+/**
+ * 既存 users ノードへの初期ユーザー補完（移行）の書き込み計画。
+ * 本番DBのように一部モードだけ初期化済みの状態から、不足している
+ * 初期ユーザーを決定的IDで補うために使う。
+ *
+ * - 決定的IDのレコードが既にあれば書かない（ただし sharedKey 未設定の
+ *   共有ユーザーには sharedKey だけを補う）。
+ * - 共有ユーザーが手動追加等で別IDのレコードとして既に存在する
+ *   （現在の名前が一致）場合は、そのレコードに sharedKey を付けて
+ *   同一人物として引き取り、重複レコードを作らない。
+ * - 新規に書く共有ユーザーは他モードの現在名・改名履歴を引き継ぐ。
+ */
+export function planSeedMigration(
+  mode: ModeId,
+  existing: UserInfo[],
+  currents?: Record<string, Pick<UserInfo, 'name' | 'previousNames'> | null | undefined> | null,
+): UserInfo[] {
+  const writes: UserInfo[] = [];
+  for (const seed of seedUsersWithShared(mode, currents)) {
+    const byId = existing.find((u) => u.id === seed.id);
+    if (byId) {
+      if (seed.sharedKey && !byId.sharedKey) {
+        writes.push({ ...byId, sharedKey: seed.sharedKey });
+      }
+      continue;
+    }
+    if (seed.sharedKey) {
+      const adopted = existing.find(
+        (u) => !sharedKeyOf(mode, u) && u.name === seed.name,
+      );
+      if (adopted) {
+        writes.push({ ...adopted, sharedKey: seed.sharedKey });
+        continue;
+      }
+      // 別IDでも同じ sharedKey のレコードがあれば補完不要
+      if (existing.some((u) => sharedKeyOf(mode, u) === seed.sharedKey)) continue;
+    }
+    writes.push(seed);
+  }
+  return writes;
+}
+
+/** 名前一覧の和集合（順序保持）。モード間∪の選択肢・重複判定に使う */
 export function unionNames(...lists: string[][]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -102,7 +173,8 @@ export function sortUsers(users: UserInfo[]): UserInfo[] {
 export type NameValidation = { ok: true; name: string } | { ok: false; error: string };
 
 /**
- * ユーザー名の検証。前後空白をトリムし、空・同一モード内重複を弾く。
+ * ユーザー名の検証。前後空白をトリムし、空・重複を弾く。
+ * existingNames には全モード∪の名前を渡すこと（名前文字列参照の混線防止）。
  * excludeName は改名時に自分自身を重複判定から除くための旧名。
  */
 export function validateUserName(
@@ -212,7 +284,7 @@ export function normalizeUser(user: UserInfo): UserInfo {
   return { ...user, previousNames: normalizePreviousNames(user.previousNames) };
 }
 
-// ---------- 改名計画（支部間伝播を含む純粋関数） ----------
+// ---------- 改名計画（全モード伝播を含む純粋関数） ----------
 
 /** 1モード分の改名対象データ */
 export interface ModeDataset {
@@ -225,7 +297,7 @@ export interface ModeDataset {
 }
 
 export interface RenamePlan {
-  /** ユーザーレコードの書き込み（共有ユーザーは両支部ぶん） */
+  /** ユーザーレコードの書き込み（共有ユーザーは共有先モードぶんも） */
   userWrites: { mode: ModeId; user: UserInfo }[];
   eventWrites: { mode: ModeId; event: EventInfo }[];
   /** イベント別頒布物への書き込み */
@@ -253,12 +325,13 @@ function renamedRecord(
 /**
  * ユーザー改名の書き込み計画を作る。
  *
- * - 参照伝播（イベント作成者・頒布物・台帳内の旧名）は siblingModes 全体に及ぶ。
- *   矢切グループでは受取人が他支部のユーザーになり得るため、非共有ユーザーでも
- *   両支部の台帳と共有カタログを書き換える。
- * - ユーザーレコード自体は、共有ユーザー（ミチザワ）の場合のみ両支部ぶん書く。
- *   相手支部にレコードがまだ無い（未初期化）場合は決定的な初期IDで新規作成し、
- *   後から初期化が旧名で上書きしないようにする。
+ * - 参照伝播（イベント作成者・頒布物・台帳内の旧名）は全モードに及ぶ。
+ *   共有ユーザー・委託頒布・モード間受け渡しにより、どのモードの台帳にも
+ *   他モードのユーザー名が現れ得るため。共有カタログも常に対象。
+ * - ユーザーレコード自体は、共有ユーザーの場合のみ共有先モードぶんも書く
+ *   （ミチザワ: 統括部＋関西支部、まもうな等: maku＋統括部）。
+ *   共有先にレコードがまだ無い（未初期化・未移行）場合は決定的な初期IDで
+ *   新規作成し、後から初期化が旧名で上書きしないようにする。
  */
 export function planUserRename(args: {
   mode: ModeId;
@@ -282,7 +355,7 @@ export function planUserRename(args: {
   if (oldName === newName) return plan;
 
   const sharedKey = sharedKeyOf(mode, target);
-  for (const m of siblingModes(mode)) {
+  for (const m of ALL_MODES) {
     const dataset = datasets.find((d) => d.mode === m);
     if (m === mode) {
       plan.userWrites.push({
@@ -292,7 +365,7 @@ export function planUserRename(args: {
           oldName, newName, actor, now,
         ),
       });
-    } else if (sharedKey) {
+    } else if (sharedKey && sharedModesOf(sharedKey).includes(m)) {
       const counterpart = dataset?.users.find((u) => sharedKeyOf(m, u) === sharedKey);
       if (counterpart) {
         plan.userWrites.push({
@@ -300,7 +373,7 @@ export function planUserRename(args: {
           user: renamedRecord({ ...counterpart, sharedKey }, oldName, newName, actor, now),
         });
       } else {
-        // 相手支部が未初期化でも新名で先に作る（初期化の旧名復活防止）
+        // 共有先が未初期化でも新名で先に作る（初期化の旧名復活防止）
         const seed = seedUsers(m).find((u) => u.sharedKey === sharedKey);
         if (seed) {
           plan.userWrites.push({
@@ -335,13 +408,11 @@ export function planUserRename(args: {
     }
   }
 
-  if (usesSharedCatalog(mode)) {
-    for (const item of sharedItems) {
-      const renamed = renameInItem(item, oldName, newName);
-      if (renamed) {
-        plan.sharedItemWrites.push(renamed);
-        plan.rewritten++;
-      }
+  for (const item of sharedItems) {
+    const renamed = renameInItem(item, oldName, newName);
+    if (renamed) {
+      plan.sharedItemWrites.push(renamed);
+      plan.rewritten++;
     }
   }
   return plan;

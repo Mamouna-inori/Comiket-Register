@@ -14,9 +14,9 @@ export interface UserSummary {
   sales: number;
   withdrawn: number;
   adjust: number;
-  /** 他支部から受け入れた額（transfer-in 合計） */
+  /** 他モードから受け入れた額（transfer-in 合計） */
   transferredIn: number;
-  /** 他支部へ送出した額（transfer-out 合計） */
+  /** 他モードへ送出した額（transfer-out 合計） */
   transferredOut: number;
   /** 配分額 = 準備金 + 売上 - 出金 + 調整 + 受入 - 送出 */
   allocation: number;
@@ -162,7 +162,7 @@ export interface SettlementProgress {
 }
 
 /**
- * 精算の進捗。配分の支払い（出金／支部間送出）を記録するたびに
+ * 精算の進捗。配分の支払い（出金／モード間送出）を記録するたびに
  * レジ残金と未払い配分が減っていき、両方0で精算完了。
  * 金種差額で多く渡した分は配分残高が負（渡し過ぎ）として残り、
  * 少なく渡した分は未払いとして残る（調整で勝手に消さない）。
@@ -211,8 +211,8 @@ export function ledgerToCsv(entries: LedgerEntry[], cancelledIds: Set<string>): 
     withdraw: '途中出金',
     adjust: '調整',
     cancel: '取消',
-    'transfer-out': '支部間受け渡し（送出）',
-    'transfer-in': '支部間受け渡し（受入）',
+    'transfer-out': 'モード間受け渡し（送出）',
+    'transfer-in': 'モード間受け渡し（受入）',
   };
   const rows: string[][] = [
     ['日時', '種別', '操作者', '対象者', '金額', '内訳', '受取金種', 'お釣り金種', 'メモ', '取消済み', 'ID'],

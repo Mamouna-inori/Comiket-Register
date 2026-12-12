@@ -64,8 +64,8 @@ import {
   ModeId,
   SaleLine,
   UserInfo,
+  ALL_MODES,
   addCounts,
-  siblingModes,
   usesSharedCatalog,
   countsTotal,
   emptyCounts,
@@ -361,8 +361,8 @@ const ENTRY_LABEL: Record<LedgerEntry['type'], string> = {
   withdraw: '途中出金',
   adjust: '調整',
   cancel: '取消',
-  'transfer-out': '支部間受け渡し（送出）',
-  'transfer-in': '支部間受け渡し（受入）',
+  'transfer-out': 'モード間受け渡し（送出）',
+  'transfer-in': 'モード間受け渡し（受入）',
 };
 
 function entryAmount(e: LedgerEntry): number {
@@ -624,7 +624,7 @@ function WithdrawDialog(props: {
             disabled={!!props.settlement}
           />
           <Alert severity="info">
-            {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋支部間受入−送出）'}:{' '}
+            {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋モード間受入−送出）'}:{' '}
             <b>{yen(props.settlement ? allocation : withdrawable)}</b>
           </Alert>
           {props.settlement && amount !== allocation && (
@@ -769,11 +769,17 @@ function TransferDialog(props: {
   actor: string;
   drawer: Counts;
   agg: Aggregate;
-  fromLabel: string;
-  toLabel: string;
-  counterpartEvents: EventInfo[];
+  fromMode: ModeId;
+  /** 受け渡し先の候補モードと、そのイベント一覧（先頭がデフォルト） */
+  counterparts: { mode: ModeId; events: EventInfo[] }[];
   onClose: () => void;
-  onConfirm: (target: string, counts: Counts, toEvent: EventInfo, note: string) => void;
+  onConfirm: (
+    target: string,
+    counts: Counts,
+    toMode: ModeId,
+    toEvent: EventInfo,
+    note: string,
+  ) => void;
   /** 精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
   settlement?: { target: string; counts: Counts };
 }) {
@@ -788,7 +794,13 @@ function TransferDialog(props: {
   const [manualCounts, setManualCounts] = useState<Counts>(
     props.settlement ? normalizeCounts(props.settlement.counts) : emptyCounts(),
   );
-  const [toEventId, setToEventId] = useState(props.counterpartEvents[0]?.id ?? '');
+  const [toMode, setToMode] = useState<ModeId>(
+    props.counterparts[0]?.mode ?? props.fromMode,
+  );
+  const counterpart =
+    props.counterparts.find((c) => c.mode === toMode) ?? props.counterparts[0];
+  const counterpartEvents = counterpart?.events ?? [];
+  const [toEventId, setToEventId] = useState(counterpartEvents[0]?.id ?? '');
   const [note, setNote] = useState(props.settlement ? '精算支払い' : '');
   const withdrawable = props.agg.users[target]?.withdrawable ?? 0;
   const allocation = props.agg.users[target]?.allocation ?? 0;
@@ -801,39 +813,57 @@ function TransferDialog(props: {
   const overCounts = DENOMINATIONS.some(
     (d) => (actual[String(d)] || 0) > (props.drawer[String(d)] || 0),
   );
-  const toEvent = props.counterpartEvents.find((e) => e.id === toEventId) ?? null;
+  const toEvent = counterpartEvents.find((e) => e.id === toEventId) ?? null;
   // 精算支払いでは金種差額で配分額より多く渡すこともあるため上限チェックを外し、
   // 差額は配分残高（未払い／渡し過ぎ）として残す
   const canConfirm =
     amount > 0 && (props.settlement || amount <= withdrawable) &&
     actualTotal === amount && !overCounts &&
-    (suggestion !== null || manual) && toEvent !== null;
+    (suggestion !== null || manual) && toEvent !== null && counterpart !== undefined;
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
       <DialogTitle>
-        {props.settlement ? '配分を他支部へ受け渡し' : '他支部へ受け渡し'}
+        {props.settlement ? '配分を他モードへ受け渡し' : '他モードへ受け渡し'}
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Alert severity="info">
-            {props.fromLabel}のこのイベントから、{props.toLabel}のイベントへ現金を渡します。
+            {MODES[props.fromMode].label}のこのイベントから、相手モードのイベントへ現金を渡します。
             送出側では出金と同様に配分・レジ金が減り、受入側では準備金投入と同様に
-            対象ユーザーの配分・レジ金が増えます（両支部にペアで記録）。
+            対象ユーザーの配分・レジ金が増えます（両モードにペアで記録）。
           </Alert>
-          {props.counterpartEvents.length === 0 ? (
+          <FormControl fullWidth size="small">
+            <InputLabel>相手モード</InputLabel>
+            <Select
+              label="相手モード"
+              value={toMode}
+              onChange={(e) => {
+                const next = e.target.value as ModeId;
+                setToMode(next);
+                const nextEvents =
+                  props.counterparts.find((c) => c.mode === next)?.events ?? [];
+                setToEventId(nextEvents[0]?.id ?? '');
+              }}
+            >
+              {props.counterparts.map((c) => (
+                <MenuItem key={c.mode} value={c.mode}>{MODES[c.mode].label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          {counterpartEvents.length === 0 ? (
             <Alert severity="error">
-              {props.toLabel}にイベントがまだありません。先に{props.toLabel}モードで
+              {MODES[toMode].label}にイベントがまだありません。先にそのモードで
               イベントを作成してください（受け入れ先が無いため記録できません）。
             </Alert>
           ) : (
             <FormControl fullWidth size="small">
-              <InputLabel>受け入れ先イベント（{props.toLabel}）</InputLabel>
+              <InputLabel>受け入れ先イベント（{MODES[toMode].label}）</InputLabel>
               <Select
-                label={`受け入れ先イベント（${props.toLabel}）`}
+                label={`受け入れ先イベント（${MODES[toMode].label}）`}
                 value={toEventId}
                 onChange={(e) => setToEventId(e.target.value)}
               >
-                {props.counterpartEvents.map((ev) => (
+                {counterpartEvents.map((ev) => (
                   <MenuItem key={ev.id} value={ev.id}>{ev.name}（{ev.date}）</MenuItem>
                 ))}
               </Select>
@@ -855,7 +885,7 @@ function TransferDialog(props: {
               配分残高 {yen(allocation)} に対して {yen(amount)} を渡します。
               差額 {yen(Math.abs(amount - allocation))} は
               {amount < allocation
-                ? '未払いの配分残高としてこの支部に残ります（後で追加で渡せます）。'
+                ? '未払いの配分残高としてこのモードに残ります（後で追加で渡せます）。'
                 : '渡し過ぎとして配分残高に残ります（後渡しで調整してください）。'}
             </Alert>
           )}
@@ -910,7 +940,10 @@ function TransferDialog(props: {
         <Button
           variant="contained"
           disabled={!canConfirm}
-          onClick={() => toEvent && props.onConfirm(target, normalizeCounts(actual), toEvent, note)}
+          onClick={() =>
+            toEvent && counterpart &&
+            props.onConfirm(target, normalizeCounts(actual), counterpart.mode, toEvent, note)
+          }
         >
           {yen(amount)} を受け渡す
         </Button>
@@ -1072,7 +1105,7 @@ export default function App() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-  // 精算画面からの配分支払い（本人へ出金／他支部へ受け渡し）
+  // 精算画面からの配分支払い（本人へ出金／他モードへ受け渡し）
   const [settlementPay, setSettlementPay] = useState<{
     user: string;
     counts: Counts;
@@ -1125,45 +1158,56 @@ export default function App() {
   const usersState = mode ? usersByMode[mode] : { users: [], loaded: false };
   const savedUserNames = usersState.users.map((u) => u.name);
   const isYakiri = mode !== null && usesSharedCatalog(mode);
-  // 矢切グループの相手支部（統括部⇔関西支部）
-  const siblingMode: ModeId | null = isYakiri
-    ? siblingModes(mode).find((m) => m !== mode) ?? null
-    : null;
-  const siblingSavedNames = siblingMode
-    ? usersByMode[siblingMode].users.map((u) => u.name)
+  // 受け渡し・未受け渡し残高の対象は自モード以外の全モード。
+  // 矢切ペアの相手支部を先頭に置き、従来のデフォルトを保つ
+  const otherModes: ModeId[] = mode
+    ? ALL_MODES.filter((m) => m !== mode).sort(
+        (a, b) =>
+          Number(usesSharedCatalog(mode) && usesSharedCatalog(b)) -
+          Number(usesSharedCatalog(mode) && usesSharedCatalog(a)),
+      )
     : [];
-  // ユーザー名の重複判定・受取人選択肢は矢切では両支部∪で行う
-  // （台帳・共有カタログは名前文字列参照のため、支部を跨いだ同名は混線する）
-  const branchUnionNames = isYakiri
-    ? unionNames(savedUserNames, siblingSavedNames)
-    : savedUserNames;
+  // ユーザー名の重複判定は全モード∪で行う
+  // （台帳・共有カタログは名前文字列参照のため、モードを跨いだ同名は混線する）
+  const allSavedNames = unionNames(
+    ...ALL_MODES.map((m) => usersByMode[m].users.map((u) => u.name)),
+  );
   const eventsState = mode ? getEvents(mode) : { events: [], loaded: false };
   const currentEvent = eventsState.events.find((e) => e.id === eventId) ?? null;
   const eventData = eventId
     ? getEventData(eventId, mode ?? undefined)
     : { items: [], entries: [], loaded: false };
-  // 相手支部のイベント別配分（未受け渡し残高の可視化用）
-  const siblingEventsState = siblingMode
-    ? getEvents(siblingMode)
-    : { events: [], loaded: false };
-  const siblingAggregates = siblingMode
-    ? siblingEventsState.events
-        .filter((e) => !e.archived)
-        .map((ev) => {
-          const data = getEventData(ev.id, siblingMode);
-          const names = collectUserNames(siblingSavedNames, data.items, data.entries);
-          return { event: ev, agg: aggregate(data.entries, names) };
-        })
-    : [];
-  const latestSibling = siblingAggregates[0] ?? null;
+  // 他モードのイベント別配分（未受け渡し残高の可視化用）
+  const otherModeAggregates = otherModes.map((m) => {
+    const savedNames = usersByMode[m].users.map((u) => u.name);
+    const aggregates = getEvents(m).events
+      .filter((e) => !e.archived)
+      .map((ev) => {
+        const data = getEventData(ev.id, m);
+        const names = collectUserNames(savedNames, data.items, data.entries);
+        return { event: ev, agg: aggregate(data.entries, names) };
+      });
+    return { mode: m, aggregates, latest: aggregates[0] ?? null };
+  });
   // 集計・精算・各種選択肢は「保存済みユーザー ∪ 台帳/頒布物に現れる名前」で行い、
   // 改名伝播漏れや旧名エントリがあっても金額が消えないようにする
   const users = collectUserNames(savedUserNames, eventData.items, eventData.entries);
   const dialogUsers = user && !users.includes(user) ? [...users, user] : users;
-  // 頒布物の受取人・受け渡し対象は両支部∪から選べる
+  // 頒布物の受取人は、矢切では両支部∪（委託頒布の共有ユーザー含む）、
+  // maku では自モードのユーザーから選べる
   const recipientUsers = isYakiri
-    ? unionNames(branchUnionNames, dialogUsers)
+    ? unionNames(
+        usersByMode.yakiri.users.map((u) => u.name),
+        usersByMode['yakiri-kansai'].users.map((u) => u.name),
+        dialogUsers,
+      )
     : dialogUsers;
+  // 受け渡しの対象ユーザーは全モード∪から選べる
+  const transferUsers = unionNames(allSavedNames, dialogUsers);
+  const transferCounterparts = otherModeAggregates.map(({ mode: m, aggregates }) => ({
+    mode: m,
+    events: aggregates.map((a) => a.event),
+  }));
 
   // 他端末で自分が改名されていたら、保存済み選択を新名へ追随させる
   useEffect(() => {
@@ -1681,11 +1725,9 @@ export default function App() {
               <Button variant="contained" onClick={() => setReserveOpen(true)}>準備金・予備金を追加</Button>
               <Button variant="outlined" onClick={() => setWithdrawOpen(true)}>途中出金</Button>
               <Button variant="outlined" onClick={() => setAdjustOpen(true)}>調整（経費・過不足）</Button>
-              {isYakiri && siblingMode && (
-                <Button variant="outlined" color="secondary" onClick={() => setTransferOpen(true)}>
-                  他支部（{MODES[siblingMode].label}）へ受け渡し
-                </Button>
-              )}
+              <Button variant="outlined" color="secondary" onClick={() => setTransferOpen(true)}>
+                他モードへ受け渡し
+              </Button>
             </Stack>
             <Grid container spacing={1.5}>
               {users.map((u) => {
@@ -1704,17 +1746,20 @@ export default function App() {
                         </Typography>
                         {((s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0) && (
                           <Typography variant="body2" color="text.secondary">
-                            支部間受入 {yen(s?.transferredIn ?? 0)} / 送出 {yen(s?.transferredOut ?? 0)}
+                            モード間受入 {yen(s?.transferredIn ?? 0)} / 送出 {yen(s?.transferredOut ?? 0)}
                           </Typography>
                         )}
                         <Typography variant="body2">出金可能 {yen(s?.withdrawable ?? 0)}</Typography>
-                        {latestSibling &&
-                          (latestSibling.agg.users[u]?.allocation ?? 0) !== 0 && (
-                            <Typography variant="body2" color="secondary">
-                              他支部「{latestSibling.event.name}」に残っている配分{' '}
-                              {yen(latestSibling.agg.users[u].allocation)}
-                            </Typography>
-                          )}
+                        {otherModeAggregates.map(
+                          ({ mode: m, latest }) =>
+                            latest &&
+                            (latest.agg.users[u]?.allocation ?? 0) !== 0 && (
+                              <Typography key={m} variant="body2" color="secondary">
+                                {MODES[m].label}「{latest.event.name}」に残っている配分{' '}
+                                {yen(latest.agg.users[u].allocation)}
+                              </Typography>
+                            ),
+                        )}
                       </CardContent>
                     </Card>
                   </Grid>
@@ -1790,7 +1835,7 @@ export default function App() {
                         primary={`${u}: 配分額 ${yen(s?.allocation ?? 0)}`}
                         secondary={`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
                           (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
-                            ? ` + 支部間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
+                            ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
                             : ''
                         }`}
                       />
@@ -1872,18 +1917,16 @@ export default function App() {
                             >
                               支払いを記録
                             </Button>
-                            {isYakiri && siblingMode && (
-                              <Button
-                                variant="outlined"
-                                size="small"
-                                disabled={allocation <= 0}
-                                onClick={() =>
-                                  setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
-                                }
-                              >
-                                他支部へ受け渡し
-                              </Button>
-                            )}
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              disabled={allocation <= 0}
+                              onClick={() =>
+                                setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
+                              }
+                            >
+                              他モードへ受け渡し
+                            </Button>
                           </Stack>
                         </CardContent>
                       </Card>
@@ -1891,17 +1934,17 @@ export default function App() {
                   );
                 })}
               </Grid>
-              {isYakiri && siblingMode && (
-                <>
+              {otherModeAggregates.map(({ mode: m, aggregates }) => (
+                <Box key={m}>
                   <Typography variant="subtitle2" sx={{ mt: 2 }} gutterBottom>
-                    他支部（{MODES[siblingMode].label}）に残っている配分
+                    {MODES[m].label}に残っている配分
                   </Typography>
-                  {siblingAggregates.length === 0 ? (
+                  {aggregates.length === 0 ? (
                     <Typography variant="body2" color="text.secondary">
-                      他支部のイベントがまだありません。
+                      そのモードのイベントがまだありません。
                     </Typography>
                   ) : (
-                    siblingAggregates.map(({ event: ev, agg: sAgg }) => {
+                    aggregates.map(({ event: ev, agg: sAgg }) => {
                       const rows = Object.values(sAgg.users).filter(
                         (x) => x.allocation !== 0,
                       );
@@ -1925,12 +1968,12 @@ export default function App() {
                       );
                     })
                   )}
-                  <Typography variant="caption" color="text.secondary">
-                    あとで受け取る分は、受け渡し元のイベントで「他支部へ受け渡し」を
-                    記録するとこちらの配分に移ります。
-                  </Typography>
-                </>
-              )}
+                </Box>
+              ))}
+              <Typography variant="caption" color="text.secondary">
+                あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
+                記録するとこちらの配分に移ります。
+              </Typography>
               {settlement.transfers.length > 0 && (
                 <>
                   <Typography variant="subtitle2" sx={{ mt: 2 }} gutterBottom>後渡し</Typography>
@@ -2057,7 +2100,7 @@ export default function App() {
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
               {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
-                ' 支部間受け渡しのため、相手支部のペア記録も同時に取り消されます。'}
+                ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
             </Typography>
           </DialogContent>
           <DialogActions>
@@ -2080,7 +2123,7 @@ export default function App() {
         <UserNameDialog
           title={userNameDialog.target ? '名前を変更' : 'ユーザーを追加'}
           initialName={userNameDialog.target?.name ?? ''}
-          existingNames={branchUnionNames}
+          existingNames={allSavedNames}
           excludeName={userNameDialog.target?.name}
           onClose={() => setUserNameDialog(null)}
           onSave={(name) =>
@@ -2093,28 +2136,27 @@ export default function App() {
       {userManageOpen && mode && (
         <UserManageDialog
           users={usersState.users}
-          existingNames={branchUnionNames}
+          existingNames={allSavedNames}
           onClose={() => setUserManageOpen(false)}
           onAdd={(name) => addUser(name, false)}
           onRename={(u, name) => renameUser(u, name)}
         />
       )}
-      {transferOpen && user && eventId && mode && siblingMode && currentEvent && (
+      {transferOpen && user && eventId && mode && currentEvent && (
         <TransferDialog
-          users={recipientUsers}
+          users={transferUsers}
           actor={user}
           drawer={agg.drawer}
           agg={agg}
-          fromLabel={MODES[mode].label}
-          toLabel={MODES[siblingMode].label}
-          counterpartEvents={siblingEventsState.events.filter((e) => !e.archived)}
+          fromMode={mode}
+          counterparts={transferCounterparts}
           onClose={() => setTransferOpen(false)}
-          onConfirm={(target, counts, toEvent, note) => {
+          onConfirm={(target, counts, toMode, toEvent, note) => {
             writeTransferPair({
               fromMode: mode,
               fromEventId: eventId,
               fromEventName: currentEvent.name,
-              toMode: siblingMode,
+              toMode,
               toEventId: toEvent.id,
               toEventName: toEvent.name,
               target,
@@ -2124,7 +2166,7 @@ export default function App() {
             });
             setTransferOpen(false);
             setSnackbar(
-              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[siblingMode].label}「${toEvent.name}」へ受け渡しました`,
+              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
             );
           }}
         />
@@ -2146,23 +2188,22 @@ export default function App() {
           }}
         />
       )}
-      {settlementPay?.method === 'transfer' && user && eventId && mode && siblingMode && currentEvent && (
+      {settlementPay?.method === 'transfer' && user && eventId && mode && currentEvent && (
         <TransferDialog
-          users={recipientUsers}
+          users={transferUsers}
           actor={user}
           drawer={agg.drawer}
           agg={agg}
-          fromLabel={MODES[mode].label}
-          toLabel={MODES[siblingMode].label}
-          counterpartEvents={siblingEventsState.events.filter((e) => !e.archived)}
+          fromMode={mode}
+          counterparts={transferCounterparts}
           settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
           onClose={() => setSettlementPay(null)}
-          onConfirm={(target, counts, toEvent, note) => {
+          onConfirm={(target, counts, toMode, toEvent, note) => {
             writeTransferPair({
               fromMode: mode,
               fromEventId: eventId,
               fromEventName: currentEvent.name,
-              toMode: siblingMode,
+              toMode,
               toEventId: toEvent.id,
               toEventName: toEvent.name,
               target,
@@ -2172,7 +2213,7 @@ export default function App() {
             });
             setSettlementPay(null);
             setSnackbar(
-              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[siblingMode].label}「${toEvent.name}」へ受け渡しました`,
+              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
             );
           }}
         />

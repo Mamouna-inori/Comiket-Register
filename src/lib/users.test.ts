@@ -4,6 +4,7 @@ import {
   SHARED_USER_KEY,
   collectUserNames,
   normalizePreviousNames,
+  planSeedMigration,
   planUserRename,
   renameInEntry,
   renameInEvent,
@@ -12,11 +13,12 @@ import {
   seedUsers,
   seedUsersWithShared,
   sharedKeyOf,
+  sharedModesOf,
   sortUsers,
   unionNames,
   validateUserName,
 } from './users';
-import { siblingModes, usesSharedCatalog } from './types';
+import { ALL_MODES, siblingModes, usesSharedCatalog } from './types';
 import { aggregate } from './ledger';
 import { EventInfo, Item, LedgerEntry } from './types';
 
@@ -30,7 +32,7 @@ describe('seedUsers', () => {
     ]);
     expect(a.map((u) => u.name)).toEqual(['まもうな', 'Azusa', '方向幕量産者', 'TS583']);
     expect(seedUsers('yakiri').map((u) => u.name)).toEqual([
-      'ミチザワ', 'P', 'ひかみな', 'レイラー',
+      'ミチザワ', 'P', 'ひかみな', 'レイラー', 'まもうな', 'Azusa', '方向幕量産者',
     ]);
     expect(seedUserId('yakiri', 2)).toBe('seed-yakiri-2');
   });
@@ -167,8 +169,23 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
     expect(kansai[0].sharedKey).toBe(SHARED_USER_KEY);
     const yakiri = seedUsers('yakiri');
     expect(yakiri[0].sharedKey).toBe(SHARED_USER_KEY);
-    expect(yakiri.slice(1).every((u) => u.sharedKey === undefined)).toBe(true);
-    expect(seedUsers('maku').every((u) => u.sharedKey === undefined)).toBe(true);
+    // P・ひかみな・レイラーは統括部のみ（共有なし）
+    expect(yakiri.slice(1, 4).every((u) => u.sharedKey === undefined)).toBe(true);
+  });
+
+  it('まもうな・Azusa・方向幕量産者は maku と統括部の共有ユーザーで、TS583 は maku のみ', () => {
+    const maku = seedUsers('maku');
+    const yakiri = seedUsers('yakiri');
+    for (const [makuIdx, yakiriIdx] of [[0, 4], [1, 5], [2, 6]] as const) {
+      expect(maku[makuIdx].name).toBe(yakiri[yakiriIdx].name);
+      expect(maku[makuIdx].sharedKey).toBeDefined();
+      expect(maku[makuIdx].sharedKey).toBe(yakiri[yakiriIdx].sharedKey);
+      expect(sharedModesOf(maku[makuIdx].sharedKey!)).toEqual(['maku', 'yakiri']);
+    }
+    expect(maku[3].name).toBe('TS583');
+    expect(maku[3].sharedKey).toBeUndefined();
+    // 関西支部には3人を追加しない
+    expect(seedUsers('yakiri-kansai').map((u) => u.name)).toEqual(['ミチザワ']);
   });
 
   it('sharedKey 未設定の既存レコードでも初期IDから共有ユーザーと判定できる', () => {
@@ -177,25 +194,79 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
     const legacyKansai = { ...seedUsers('yakiri-kansai')[0], sharedKey: undefined };
     expect(sharedKeyOf('yakiri-kansai', legacyKansai)).toBe(SHARED_USER_KEY);
     expect(sharedKeyOf('yakiri', seedUsers('yakiri')[1])).toBeUndefined();
+    // maku / 統括部の共有ユーザーも初期IDから判定できる
+    const legacyMaku = { ...seedUsers('maku')[0], sharedKey: undefined };
+    const legacyYakiriMamouna = { ...seedUsers('yakiri')[4], sharedKey: undefined };
+    expect(sharedKeyOf('maku', legacyMaku)).toBe('maku-yakiri-mamouna');
+    expect(sharedKeyOf('yakiri', legacyYakiriMamouna)).toBe('maku-yakiri-mamouna');
+    expect(sharedKeyOf('maku', seedUsers('maku')[3])).toBeUndefined();
   });
 
-  it('siblingModes / usesSharedCatalog は矢切ペアだけを束ねる', () => {
-    expect(siblingModes('yakiri')).toEqual(['yakiri', 'yakiri-kansai']);
-    expect(siblingModes('yakiri-kansai')).toEqual(['yakiri', 'yakiri-kansai']);
-    expect(siblingModes('maku')).toEqual(['maku']);
+  it('改名伝播は全モードに及び、共有カタログは矢切ペアだけが使う', () => {
+    expect(ALL_MODES).toEqual(['maku', 'yakiri', 'yakiri-kansai']);
+    expect(siblingModes('maku')).toEqual(ALL_MODES);
+    expect(siblingModes('yakiri')).toEqual(ALL_MODES);
     expect(usesSharedCatalog('yakiri')).toBe(true);
     expect(usesSharedCatalog('yakiri-kansai')).toBe(true);
     expect(usesSharedCatalog('maku')).toBe(false);
   });
 
-  it('他支部で改名済みのミチザワは新名で初期化される（旧名復活防止）', () => {
+  it('他モードで改名済みの共有ユーザーは新名で初期化される（旧名復活防止）', () => {
     const seeded = seedUsersWithShared('yakiri-kansai', {
-      name: 'ミチザワ改',
-      previousNames: ['ミチザワ'],
+      [SHARED_USER_KEY]: { name: 'ミチザワ改', previousNames: ['ミチザワ'] },
     });
     expect(seeded[0].name).toBe('ミチザワ改');
     expect(seeded[0].previousNames).toEqual(['ミチザワ']);
     expect(seedUsersWithShared('yakiri-kansai', null)[0].name).toBe('ミチザワ');
+    // maku で改名済みのまもうなは、統括部の初期化でも新名を引き継ぐ
+    const yakiriSeeded = seedUsersWithShared('yakiri', {
+      'maku-yakiri-mamouna': { name: 'まも', previousNames: ['まもうな'] },
+    });
+    expect(yakiriSeeded[4].name).toBe('まも');
+    expect(yakiriSeeded[4].previousNames).toEqual(['まもうな']);
+    expect(yakiriSeeded[5].name).toBe('Azusa');
+  });
+
+  it('planSeedMigration は初期化済み統括部へ不足する共有ユーザー3人を決定的IDで補う', () => {
+    // 本番DBの状態: 統括部は旧4人だけ初期化済み（ミチザワは sharedKey 未設定）
+    const existing = seedUsers('yakiri').slice(0, 4).map((u) =>
+      u.id === 'seed-yakiri-0' ? { ...u, sharedKey: undefined } : u,
+    );
+    const writes = planSeedMigration('yakiri', existing, {
+      'maku-yakiri-mamouna': { name: 'まも', previousNames: ['まもうな'] },
+    });
+    const byId = Object.fromEntries(writes.map((u) => [u.id, u]));
+    // 既存ミチザワには sharedKey だけ補う
+    expect(byId['seed-yakiri-0'].sharedKey).toBe(SHARED_USER_KEY);
+    expect(byId['seed-yakiri-0'].name).toBe('ミチザワ');
+    // 不足分は決定的IDで、改名済みの現在名を引き継ぐ
+    expect(byId['seed-yakiri-4'].name).toBe('まも');
+    expect(byId['seed-yakiri-4'].previousNames).toEqual(['まもうな']);
+    expect(byId['seed-yakiri-4'].sharedKey).toBe('maku-yakiri-mamouna');
+    expect(byId['seed-yakiri-5'].name).toBe('Azusa');
+    expect(byId['seed-yakiri-6'].name).toBe('方向幕量産者');
+    expect(writes).toHaveLength(4);
+    // 補完済みなら書き込みなし（冪等）
+    const completed = [...existing.filter((u) => u.id !== 'seed-yakiri-0'), ...writes];
+    expect(planSeedMigration('yakiri', completed, {})).toEqual([]);
+  });
+
+  it('planSeedMigration は手動追加済みの同名ユーザーを共有ユーザーとして引き取る', () => {
+    const existing = [
+      ...seedUsers('yakiri').slice(0, 4),
+      {
+        id: 'manual-1', name: 'まもうな', sortOrder: 4,
+        createdAt: 1, updatedAt: 1, updatedBy: 'ミチザワ',
+      },
+    ];
+    const writes = planSeedMigration('yakiri', existing, {});
+    const adopted = writes.find((u) => u.id === 'manual-1');
+    expect(adopted?.sharedKey).toBe('maku-yakiri-mamouna');
+    // 重複する seed-yakiri-4 は作らない
+    expect(writes.some((u) => u.id === 'seed-yakiri-4')).toBe(false);
+    expect(writes.map((u) => u.id).sort()).toEqual([
+      'manual-1', 'seed-yakiri-5', 'seed-yakiri-6',
+    ]);
   });
 
   it('unionNames は順序を保って重複を除く', () => {
@@ -330,7 +401,7 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
     expect(plan.entryWrites.some((w) => w.eventId === 'ev-k')).toBe(false);
   });
 
-  it('maku の改名は maku 内だけに伝播し、共有カタログに触れない', () => {
+  it('Azusa（maku⇔統括部共有）の改名は両モードのレコードと全モードの参照へ伝播する', () => {
     const plan = planUserRename({
       mode: 'maku',
       target: seedUsers('maku')[1], // Azusa
@@ -357,9 +428,139 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
       ],
       sharedItems,
     });
-    expect(plan.userWrites).toHaveLength(1);
-    expect(plan.sharedItemWrites).toHaveLength(0);
+    // ユーザーレコードは maku と統括部（未初期化でも新名で先に作る）
+    expect(plan.userWrites.map((w) => w.mode).sort()).toEqual(['maku', 'yakiri']);
+    const yakiriWrite = plan.userWrites.find((w) => w.mode === 'yakiri');
+    expect(yakiriWrite?.user.id).toBe('seed-yakiri-5');
+    expect(yakiriWrite?.user.name).toBe('あずさ');
+    expect(yakiriWrite?.user.previousNames).toEqual(['Azusa']);
     expect(plan.itemWrites).toHaveLength(1);
     expect(plan.itemWrites[0].item.recipient).toBe('あずさ');
+  });
+
+  it('まもうなの改名は maku・統括部のレコードと、関西支部含む全モードの参照へ伝播する', () => {
+    const consignment: Item[] = [
+      {
+        id: 'shared-3', name: '委託新刊', price: 800, stock: 10,
+        recipient: 'まもうな', updatedAt: 0, updatedBy: 'まもうな',
+      },
+    ];
+    const allDatasets: ModeDataset[] = [
+      {
+        mode: 'maku',
+        users: seedUsers('maku'),
+        events: [
+          { id: 'ev-m', name: 'C109', date: '2026-12-31', createdAt: 0, createdBy: 'まもうな' },
+        ],
+        itemsByEvent: { 'ev-m': [] },
+        entriesByEvent: {
+          'ev-m': [
+            {
+              id: 'm1', type: 'reserve', createdAt: 0, actor: 'まもうな',
+              target: 'まもうな', counts: { '1000': 5 },
+            },
+          ],
+        },
+      },
+      {
+        mode: 'yakiri',
+        users: seedUsers('yakiri'),
+        events: [
+          { id: 'ev-y', name: 'C109', date: '2026-12-31', createdAt: 0, createdBy: 'ミチザワ' },
+        ],
+        itemsByEvent: { 'ev-y': [] },
+        entriesByEvent: {
+          'ev-y': [
+            {
+              id: 'y-sale', type: 'sale', createdAt: 0, actor: 'ミチザワ',
+              items: [{ itemId: 'shared-3', name: '委託新刊', price: 800, qty: 2, recipient: 'まもうな' }],
+              total: 1600, received: { '1000': 2 }, change: { '100': 4 },
+            },
+          ],
+        },
+      },
+      {
+        mode: 'yakiri-kansai',
+        users: seedUsers('yakiri-kansai'),
+        events: [
+          { id: 'ev-k', name: '関西イベント', date: '2026-12-31', createdAt: 0, createdBy: 'ミチザワ' },
+        ],
+        itemsByEvent: { 'ev-k': [] },
+        entriesByEvent: {
+          'ev-k': [
+            {
+              id: 'k-in', type: 'transfer-in', createdAt: 0, actor: 'ミチザワ',
+              target: 'まもうな', counts: { '1000': 1 }, transferId: 't9',
+              counterpartMode: 'yakiri', counterpartEventId: 'ev-y',
+            },
+          ],
+        },
+      },
+    ];
+    const plan = planUserRename({
+      mode: 'yakiri',
+      target: seedUsers('yakiri')[4], // まもうな（統括部側から改名）
+      newName: 'まも',
+      actor: 'まも',
+      now: 100,
+      datasets: allDatasets,
+      sharedItems: consignment,
+    });
+    // レコードは maku と統括部のみ（関西支部には作らない）
+    expect(plan.userWrites.map((w) => w.mode).sort()).toEqual(['maku', 'yakiri']);
+    for (const w of plan.userWrites) {
+      expect(w.user.name).toBe('まも');
+      expect(w.user.previousNames).toEqual(['まもうな']);
+      expect(w.user.sharedKey).toBe('maku-yakiri-mamouna');
+    }
+    // 参照は全モード: maku イベント作成者・台帳、統括部の委託売上明細、関西の受入 target
+    expect(plan.eventWrites.map((w) => w.mode)).toEqual(['maku']);
+    const byId = Object.fromEntries(plan.entryWrites.map((w) => [w.entry.id, w.entry]));
+    expect(byId['m1'].actor).toBe('まも');
+    expect(byId['m1'].target).toBe('まも');
+    expect(byId['y-sale'].items?.[0].recipient).toBe('まも');
+    expect(byId['k-in'].target).toBe('まも');
+    // 共有カタログの委託頒布物も書き換わる
+    expect(plan.sharedItemWrites).toHaveLength(1);
+    expect(plan.sharedItemWrites[0].recipient).toBe('まも');
+    expect(plan.sharedItemWrites[0].updatedBy).toBe('まも');
+  });
+
+  it('TS583（maku のみ）の改名はレコードは maku のみ、参照は全モードへ伝播する', () => {
+    const plan = planUserRename({
+      mode: 'maku',
+      target: seedUsers('maku')[3],
+      newName: 'てぃー',
+      actor: 'まもうな',
+      now: 100,
+      datasets: [
+        {
+          mode: 'maku', users: seedUsers('maku'), events: [],
+          itemsByEvent: {}, entriesByEvent: {},
+        },
+        {
+          mode: 'yakiri',
+          users: seedUsers('yakiri'),
+          events: [
+            { id: 'ev-y', name: 'C109', date: '2026-12-31', createdAt: 0, createdBy: 'ミチザワ' },
+          ],
+          itemsByEvent: { 'ev-y': [] },
+          entriesByEvent: {
+            'ev-y': [
+              {
+                id: 'y-out', type: 'transfer-out', createdAt: 0, actor: 'ミチザワ',
+                target: 'TS583', counts: { '1000': 1 }, transferId: 't8',
+                counterpartMode: 'maku', counterpartEventId: 'ev-m',
+              },
+            ],
+          },
+        },
+      ],
+      sharedItems: [],
+    });
+    expect(plan.userWrites).toHaveLength(1);
+    expect(plan.userWrites[0].mode).toBe('maku');
+    expect(plan.entryWrites).toHaveLength(1);
+    expect(plan.entryWrites[0].entry.target).toBe('てぃー');
   });
 });

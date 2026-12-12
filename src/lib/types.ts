@@ -7,7 +7,8 @@ export type ModeId = 'maku' | 'yakiri' | 'yakiri-kansai';
 
 export const MODES: Record<ModeId, { label: string; users: string[] }> = {
   maku: { label: 'まくｩｻｧゴハまもLaboのLED奇想録所', users: ['まもうな', 'Azusa', '方向幕量産者', 'TS583'] },
-  yakiri: { label: '矢切ディスカッション統括部', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー'] },
+  // まもうな・Azusa・方向幕量産者は maku と共有ユーザー（委託頒布のため統括部にも属する）
+  yakiri: { label: '矢切ディスカッション統括部', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー', 'まもうな', 'Azusa', '方向幕量産者'] },
   // 関西支部はミチザワのみ初期登録。他の支部ユーザーはユーザー追加で足す
   'yakiri-kansai': { label: '矢切ディスカッション関西支部', users: ['ミチザワ'] },
 };
@@ -24,12 +25,14 @@ export function usesSharedCatalog(mode: ModeId): boolean {
   return YAKIRI_MODES.includes(mode);
 }
 
+export const ALL_MODES: ModeId[] = ['maku', 'yakiri', 'yakiri-kansai'];
+
 /**
- * 改名の参照伝播が及ぶモード群。矢切グループ内では受取人が他支部の
- * ユーザーになり得るため、両支部の台帳・共有カタログまで伝播させる。
+ * 改名の参照伝播が及ぶモード群。共有ユーザー・委託頒布・モード間受け渡しにより
+ * どのモードの台帳・頒布物にも他モードのユーザー名が現れ得るため、全モードに伝播させる。
  */
-export function siblingModes(mode: ModeId): ModeId[] {
-  return usesSharedCatalog(mode) ? [...YAKIRI_MODES] : [mode];
+export function siblingModes(_mode: ModeId): ModeId[] {
+  return [...ALL_MODES];
 }
 
 /** モードごとのユーザー（RTDB: register/modes/{mode}/users/{id}） */
@@ -43,8 +46,9 @@ export interface UserInfo {
   /** 改名履歴（旧名）。他端末の保存済み選択を新名へ追随させるために使う */
   previousNames?: string[];
   /**
-   * 支部間で同一人物として共有するユーザーのキー（ミチザワ）。
-   * 統括部・関西支部の両レコードに同じ値が入り、改名は両方へ伝播する。
+   * モード間で同一人物として共有するユーザーのキー
+   * （ミチザワ: 統括部⇔関西支部、まもうな/Azusa/方向幕量産者: maku⇔統括部）。
+   * 共有先モードのレコードに同じ値が入り、改名は全てへ伝播する。
    */
   sharedKey?: string;
 }
@@ -84,7 +88,7 @@ export type EntryType =
   | 'withdraw'
   | 'adjust'
   | 'cancel'
-  // 支部間受け渡し（統括部⇔関西支部）。送出・受入のペアで記録する
+  // モード間受け渡し（任意のモード間ペア）。送出・受入のペアで記録する
   | 'transfer-out'
   | 'transfer-in';
 

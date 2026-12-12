@@ -109,7 +109,7 @@ describe('aggregate', () => {
   });
 });
 
-describe('支部間受け渡し（transfer）と支部間分離', () => {
+describe('モード間受け渡し（transfer）とモード間分離', () => {
   const branchUsers = ['ミチザワ', 'P'];
   // 共有カタログの頒布物（統括部・関西支部で同一レコード）
   const sharedItem: Item = {
@@ -188,7 +188,7 @@ describe('支部間受け渡し（transfer）と支部間分離', () => {
       .toBe(yakiri.drawerTotal);
   });
 
-  it('他支部ユーザーが受取人の売上も集計・精算に出る', () => {
+  it('他モードのユーザーが受取人の売上も集計・精算に出る', () => {
     // 関西支部で、受取人が統括部の P の頒布物が売れた
     const entries: LedgerEntry[] = [
       entry({
@@ -226,6 +226,79 @@ describe('支部間受け渡し（transfer）と支部間分離', () => {
     expect(kansai.drawerTotal).toBe(0);
     expect(yakiri.users['ミチザワ'].transferredIn).toBe(0);
     expect(yakiri.drawerTotal).toBe(0);
+  });
+
+  it('委託頒布: 統括部で売れたまもうな受取の売上は本人の配分・出金可能額・精算に出る', () => {
+    const yakiriUsers = ['ミチザワ', 'P', 'ひかみな', 'レイラー', 'まもうな', 'Azusa', '方向幕量産者'];
+    const entries: LedgerEntry[] = [
+      entry({
+        id: 'y1', type: 'reserve', actor: 'ミチザワ', target: 'ミチザワ',
+        counts: { '1000': 5, '500': 10, '100': 20 },
+      }),
+      entry({
+        id: 'y2', type: 'sale', actor: 'ミチザワ',
+        items: [{ itemId: 'shared-3', name: '委託新刊（まもうな）', price: 800, qty: 2, recipient: 'まもうな' }],
+        total: 1600, received: { '1000': 2 }, change: { '100': 4 },
+      }),
+    ];
+    const agg = aggregate(entries, yakiriUsers);
+    expect(agg.users['まもうな'].sales).toBe(1600);
+    expect(agg.users['まもうな'].allocation).toBe(1600);
+    expect(agg.users['まもうな'].withdrawable).toBe(1600);
+    // 精算支払い（出金）で本人の配分が減る
+    const paid = aggregate([
+      ...entries,
+      entry({
+        id: 'y3', type: 'withdraw', actor: 'ミチザワ', target: 'まもうな',
+        counts: { '1000': 1, '500': 1, '100': 1 }, note: '精算支払い',
+      }),
+    ], yakiriUsers);
+    expect(paid.users['まもうな'].allocation).toBe(0);
+    expect(paid.users['まもうな'].withdrawable).toBe(0);
+  });
+
+  it('maku⇔統括部の受け渡しペアで委託売上を maku 側配分へ移せる', () => {
+    // 統括部で売れた委託分1600円を maku イベントへ受け渡す
+    const yakiriEntries: LedgerEntry[] = [
+      entry({
+        id: 'y2', type: 'sale', actor: 'ミチザワ',
+        items: [{ itemId: 'shared-3', name: '委託新刊（まもうな）', price: 800, qty: 2, recipient: 'まもうな' }],
+        total: 1600, received: { '1000': 2 }, change: { '100': 4 },
+      }),
+      entry({
+        id: 't2-out', type: 'transfer-out', actor: 'ミチザワ', target: 'まもうな',
+        counts: { '1000': 1, '500': 1, '100': 1 }, transferId: 't2',
+        counterpartMode: 'maku', counterpartEventId: 'ev-maku',
+        counterpartEventName: 'C109',
+      }),
+    ];
+    const makuEntries: LedgerEntry[] = [
+      entry({
+        id: 't2-in', type: 'transfer-in', actor: 'ミチザワ', target: 'まもうな',
+        counts: { '1000': 1, '500': 1, '100': 1 }, transferId: 't2',
+        counterpartMode: 'yakiri', counterpartEventId: 'ev-yakiri',
+        counterpartEventName: 'C109',
+      }),
+    ];
+    const yakiri = aggregate(yakiriEntries, ['ミチザワ', 'まもうな']);
+    expect(yakiri.users['まもうな'].allocation).toBe(0);
+    expect(yakiri.users['まもうな'].transferredOut).toBe(1600);
+    const maku = aggregate(makuEntries, ['まもうな', 'Azusa', '方向幕量産者', 'TS583']);
+    expect(maku.users['まもうな'].transferredIn).toBe(1600);
+    expect(maku.users['まもうな'].allocation).toBe(1600);
+    expect(maku.drawerTotal).toBe(1600);
+    // ペア取消で両モードとも戻る
+    const yakiriCancelled = aggregate(
+      [...yakiriEntries, entry({ id: 'c3', type: 'cancel', actor: 'まもうな', cancelsEntryId: 't2-out' })],
+      ['ミチザワ', 'まもうな'],
+    );
+    const makuCancelled = aggregate(
+      [...makuEntries, entry({ id: 'c4', type: 'cancel', actor: 'まもうな', cancelsEntryId: 't2-in' })],
+      ['まもうな'],
+    );
+    expect(yakiriCancelled.users['まもうな'].allocation).toBe(1600);
+    expect(makuCancelled.users['まもうな'].allocation).toBe(0);
+    expect(makuCancelled.drawerTotal).toBe(0);
   });
 });
 
