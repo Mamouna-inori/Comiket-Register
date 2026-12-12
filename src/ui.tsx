@@ -540,6 +540,8 @@ let selectScreenSeq = 0;
 export function Select(
   props: {
     label?: string; value: string; disabled?: boolean; code?: string;
+    /** 選択画面のタイトル（省略時はlabel。ユーザー選択は全て「ユーザー選択」に統一） */
+    title?: string;
     onChange?: (e: { target: { value: string } }) => void;
     children?: React.ReactNode;
   },
@@ -588,10 +590,10 @@ export function Select(
   }, [open ]);
   if (open) {
     return (
-      <div className="tselect-screen" role="dialog" aria-label={props.label}>
+      <div className="tselect-screen" role="dialog" aria-label={props.title ?? props.label}>
         <div className="tselect-title-row">
           <span className="tselect-code">{props.code ?? 'C07AA'}</span>
-          <span className="ttitle">{props.label ?? '選択'}</span>
+          <span className="ttitle">{props.title ?? props.label ?? '選択'}</span>
         </div>
         <div className="tselect-screen-body" ref={pager.ref}>
           <div className="tselect-grid">

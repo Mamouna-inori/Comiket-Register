@@ -492,7 +492,7 @@ function UserSelect(props: {
   return (
     <FormControl fullWidth disabled={props.disabled}>
       <InputLabel>{props.label}</InputLabel>
-      <Select code={props.code} label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+      <Select code={props.code} label={props.label} title="ユーザー選択" value={props.value} onChange={(e) => props.onChange(e.target.value)}>
         {(props.users.includes(props.value) ? props.users : [...props.users, props.value]).map((u) => (
           <MenuItem key={u} value={u}>{u}</MenuItem>
         ))}
@@ -1739,12 +1739,12 @@ export default function App() {
   );
   const itemsPager = usePager(
     eventData.items.filter((i) => showArchived || !i.archived).length,
-    56, { reservedHeight: 25 },
+    56, // 実測域は見出し行の下なので予約なし
   );
-  const historyPager = usePager(eventData.entries.length, 56, { reservedHeight: 25 });
+  const historyPager = usePager(eventData.entries.length, 56); // 実測域は見出し行の下
   const cashPager = usePager(users.length, 52, { reservedHeight: 26 });
   const cartPager = usePager(
-    Object.entries(cart).filter(([, q]) => q > 0).length, 44, { reservedHeight: 26 },
+    Object.entries(cart).filter(([, q]) => q > 0).length, 44, { reservedHeight: 70 }, // 見出し行+合計行
   );
   // 集計はセクション単位ページング（高さ測定用にダミーcountで使う）
   const summaryPagerRaw = usePager(9999, 1);
@@ -2440,10 +2440,10 @@ export default function App() {
 
         {tab === 'cash' && (
           <Stack spacing={1} className="tcash-layout" sx={{ flex: 1, minHeight: 0 }}>
-            <Paper variant="outlined" sx={{ p: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto' }}>
+            <Paper variant="outlined" className="tcash-denom" sx={{ p: 1, flexShrink: 0 }}>
               <Typography variant="h6" sx={{ mb: 0.5 }}>レジ金 — 合計 {yen(agg.drawerTotal)}</Typography>
               <div className="ttable-wrap">
-                <table className="ttable">
+                <table className="ttable tcash-denom-table">
                   <thead><tr><th className="num col-denom">金種</th><th className="num col-count">枚数</th><th className="num col-amount">金額</th></tr></thead>
                   <tbody>
                     {DENOMINATIONS.map((d) => {
@@ -2475,7 +2475,7 @@ export default function App() {
               <div className="ttable-wrap" ref={cashPager.ref} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
                 <table className="ttable tcash-user-table">
                   <thead>
-                    <tr><th>ユーザー</th><th className="num col-amount">配分額</th><th className="num col-amount">出金可能</th><th>内訳</th></tr>
+                    <tr><th>ユーザー</th><th className="num col-amount">配分額</th><th className="num col-amount">出金可能</th></tr>
                   </thead>
                   <tbody>
                     {users.slice(cashPager.start, cashPager.end).map((u) => {
@@ -2483,18 +2483,21 @@ export default function App() {
                       const others = otherModeAggregates
                         .filter(({ latest }) => latest && (latest.agg.users[u]?.allocation ?? 0) !== 0)
                         .map(({ mode: m, latest }) =>
-                          `${MODES[m].label}「${latest!.event.name}」に残っている配分 ${yen(latest!.agg.users[u].allocation)}`);
+                          `${MODES[m].label}「${latest!.event.name}」残 ${yen(latest!.agg.users[u].allocation)}`);
+                      const detail =
+                        `準備金 ${yen(st?.reserve ?? 0)}・売上 ${yen(st?.sales ?? 0)}・出金済 ${yen(st?.withdrawn ?? 0)}・調整 ${yen(st?.adjust ?? 0)}` +
+                        (((st?.transferredIn ?? 0) !== 0 || (st?.transferredOut ?? 0) !== 0)
+                          ? `・受入 ${yen(st?.transferredIn ?? 0)}・送出 ${yen(st?.transferredOut ?? 0)}`
+                          : '') +
+                        (others.length > 0 ? `・${others.join('・')}` : '');
                       return (
                         <tr key={u}>
-                          <td>{u}</td>
+                          <td>
+                            <span className="tcash-user-name">{u}</span>
+                            <span className="tcash-user-detail" title={detail}>{detail}</span>
+                          </td>
                           <td className="num">{yen(st?.allocation ?? 0)}</td>
                           <td className="num">{yen(st?.withdrawable ?? 0)}</td>
-                          <td className="tdim">
-                            {`準備金 ${yen(st?.reserve ?? 0)} / 売上 ${yen(st?.sales ?? 0)} / 出金済み ${yen(st?.withdrawn ?? 0)} / 調整 ${yen(st?.adjust ?? 0)}`}
-                            {((st?.transferredIn ?? 0) !== 0 || (st?.transferredOut ?? 0) !== 0) &&
-                              ` / モード間受入 ${yen(st?.transferredIn ?? 0)} / 送出 ${yen(st?.transferredOut ?? 0)}`}
-                            {others.length > 0 && ` / ${others.join(' / ')}`}
-                          </td>
                         </tr>
                       );
                     })}
@@ -2504,7 +2507,7 @@ export default function App() {
             </Box>
             <Box className="toperation-row tcash-actions">
               <PageNav pager={cashPager} />
-              <Box sx={{ flex: 1 }} />
+              <Box className="toperation-spacer" />
               <Button variant="contained" className={eventData.entries.length === 0 || lowCash ? 'tbtn-set-blink' : undefined} onClick={() => setReserveOpen(true)}>準備金・予備金を追加</Button>
               <Button variant="outlined" onClick={() => setWithdrawOpen(true)}>途中出金</Button>
               <Button variant="outlined" onClick={() => setAdjustOpen(true)}>調整（経費・過不足）</Button>

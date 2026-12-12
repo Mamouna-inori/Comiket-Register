@@ -135,14 +135,14 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tselect-grid{
   display:grid;grid-template-columns:1fr;gap:8px;padding:12px;align-content:start;
 }
-.tselect-item{min-height:54px;width:100%;justify-content:center;text-align:center}
+.tselect-item{height:54px;width:100%;justify-content:center;text-align:center;overflow:hidden}
 @media (min-width:600px){
-  .tselect-grid{grid-template-columns:repeat(2,1fr);padding:16px}
-  .tselect-item{min-height:64px}
+  .tselect-grid{grid-template-columns:repeat(2,1fr)}
+  .tselect-item{height:64px}
 }
 @media (min-width:900px){
   .tselect-screen{bottom:calc(84px + env(safe-area-inset-bottom))}
-  .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:16px}
+  .tselect-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
   .tselect-title-row{gap:32px;padding:2px 24px}
 }
 
@@ -404,10 +404,10 @@ table.tchange-table{font-size:20px}
 }
 
 /* ---- 全画面統一監査（2026-12-12）: 選択肢・頒布物も通常ボタンと同じベベル格子 ---- */
-.tchoice-btn{width:100%;height:100%;min-height:60px;flex-direction:column;gap:2px;padding:8px}
+.tchoice-btn{width:100%;height:60px;flex-direction:column;gap:2px;padding:8px;overflow:hidden}
 .tchoice-sub{color:var(--text-dim);font-size:14px}
 .tbtn-selected .tchoice-sub{color:#000}
-@media (min-width:900px){.tchoice-btn{min-height:88px}}
+@media (min-width:900px){.tchoice-btn{height:88px}}
 /* レジ画面: 頒布物ベベルボタン格子＋カート黒地表。PCは全面配分 */
 .tregister-layout{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 .tregister-items{flex:1;min-height:0;overflow:hidden}
@@ -423,9 +423,9 @@ table.tchange-table{font-size:20px}
 .tbtn-selected .titem-price,.tbtn-selected .titem-meta,.tbtn-selected .titem-cart{color:#000}
 .tcart-panel{flex-shrink:0;height:46%;display:flex;flex-direction:column;padding:8px}
 .tcart-head{display:flex;align-items:center;min-height:24px;margin-bottom:6px}
-.tcart-table td{height:44px;overflow-wrap:normal;word-break:keep-all}
-.tcart-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.tcart-recipient{display:block;color:var(--text-dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tcart-table td{height:44px;overflow:hidden;overflow-wrap:normal;word-break:keep-all}
+.tcart-name{display:block;line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tcart-recipient{display:block;line-height:18px;color:var(--text-dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tcart-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
 .tcart-actions .tbtn{min-width:105px;min-height:46px}
 .tfunction-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -477,16 +477,31 @@ table.tchange-table{font-size:20px}
 .tlist-item-main>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tpaged-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .tpaged-list .tlist{flex:1;min-height:0;overflow:hidden}
-.trows-52 .tlist-item{height:52px;min-height:52px}
-.trows-56 .tlist-item{height:56px;min-height:56px}
+.trows-52 .tlist-item{height:52px;min-height:52px;overflow:hidden}
+.trows-56 .tlist-item{height:56px;min-height:56px;overflow:hidden}
 .titem-btn{height:104px}
 @media (min-width:900px){.titem-btn{height:116px}}
 .titem-name,.titem-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* レジ金ユーザー別表: 内訳は2行までで固定行高 */
+/* レジ金ユーザー別表: 1行52px固定（名前＋内訳1行省略）。
+   td自体のdisplayは変えない（変えるとセルが壊れて行高が膨らむ） */
 .tcash-user-table td{height:52px;overflow:hidden}
-.tcash-user-table .tdim{
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+.tcash-user-name{display:block;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcash-user-detail{
+  display:block;line-height:20px;font-size:13px;color:var(--text-dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+/* レジ金金種表はスマホで詰めてユーザー表の表示域を確保する */
+@media (max-width:899px){
+  .tcash-denom-table{font-size:14px}
+  .tcash-denom-table th,.tcash-denom-table td{height:20px;padding:0 6px}
+  .tcash-actions{
+    display:grid;grid-template-columns:1fr 1fr;align-items:stretch;
+  }
+  .tcash-actions .tpage-nav{grid-column:1/-1}
+  .tcash-actions .toperation-spacer{display:none}
+  .tcash-actions .tbtn{width:100%}
+}
+.toperation-spacer{flex:1}
 
 /* ---- 会計画面（C01AA）: 明細＋受取金種の枚数入力。スマホ縦積み・PC2列で
    スクロールなしに収めるため、金種表の行を詰める ---- */
