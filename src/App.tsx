@@ -51,6 +51,8 @@ import { collectUserNames, unionNames, validateUserName } from './lib/users';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const SOUND_KEY = 'comiket-register-sound-v1';
+const BRIGHTNESS_KEY = 'comiket-register-brightness-v1';
+const BRIGHTNESS_LEVELS = [1, 0.8, 0.6];
 
 // ---- E233系 TIMS モニタ再現デザイン ----
 // 実車写真（運転情報画面 D01AB）と行先表示器シミュレーターの TIMS 設定画面を
@@ -313,17 +315,8 @@ function ScreenBody(props: { children: React.ReactNode }) {
 }
 
 function ScreenActions(props: { children: React.ReactNode }) {
-  return (
-    <Box
-      sx={{
-        flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap',
-        px: 1.5, pt: 1, pb: 'max(8px, env(safe-area-inset-bottom))',
-        backgroundColor: '#000000',
-      }}
-    >
-      {props.children}
-    </Box>
-  );
+  // 操作ボタン段（最下部黒帯の上。exeのprevious/nextボタン位置相当）
+  return <Box className="toperation-row">{props.children}</Box>;
 }
 
 function useClock() {
@@ -1319,6 +1312,13 @@ export default function App() {
     } catch { /* ignore */ }
     return true;
   });
+  const [brightnessIdx, setBrightnessIdx] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem(BRIGHTNESS_KEY));
+      if (v >= 0 && v < BRIGHTNESS_LEVELS.length) return v;
+    } catch { /* ignore */ }
+    return 0;
+  });
   const [selection, setSelectionState] = useState<Selection>(loadSelection);
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
   // 選択画面はタップで選択状態（淡黄色）になり、下部帯の「次へ」で確定する（exe挙動）
@@ -1363,6 +1363,19 @@ export default function App() {
   const { mode } = selection;
   const scheme = useMemo(() => timsScheme(), []);
   const now = useClock();
+
+  const cycleBrightness = () => {
+    const next = (brightnessIdx + 1) % BRIGHTNESS_LEVELS.length;
+    setBrightnessIdx(next);
+    try { localStorage.setItem(BRIGHTNESS_KEY, String(next)); } catch { /* ignore */ }
+  };
+  // 点滅を見せてから遷移する（短く。連打・高速操作は妨げない）
+  const navTimer = useRef<number | null>(null);
+  const blinkThen = (fn: () => void) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
+    if (navTimer.current !== null) window.clearTimeout(navTimer.current);
+    navTimer.current = window.setTimeout(() => { navTimer.current = null; fn(); }, 260);
+  };
 
   const toggleSound = () => {
     const next = !soundOn;
@@ -1866,17 +1879,6 @@ export default function App() {
       </Typography>
     </ButtonBase>
   );
-  // 下部黒帯（exe動画: 左に主要ボタン、右に音量等の小ボタン）
-  const soundButton = (
-    <Button
-      size="small"
-      aria-label={soundOn ? '操作音を切る' : '操作音を入れる'}
-      onClick={toggleSound}
-      sx={{ minHeight: 56, minWidth: 56, px: 1, flexShrink: 0 }}
-    >
-      {soundOn ? <VolumeUpIcon /> : <VolumeOffIcon />}
-    </Button>
-  );
   const confirmSetup = () => {
     if (effectiveStep === 'mode' && pendingMode) {
       if (pendingMode !== mode) {
@@ -1906,52 +1908,106 @@ export default function App() {
   };
   const setupBackDisabled =
     effectiveStep === 'mode' && !(mode && user && currentEvent);
-  const renderBottomMenu = () => (
-    <Box
-      component="nav"
-      aria-label="メインメニュー"
-      sx={{
-        flexShrink: 0,
-        display: 'flex',
-        gap: '6px',
-        px: '8px',
-        pt: '8px',
-        pb: 'max(8px, env(safe-area-inset-bottom))',
-        backgroundColor: '#000000',
-      }}
-    >
+  // 操作ボタン段（最下部黒帯の上）: タブ切替／戻る・次へ
+  const renderOperationRow = () => (
+    <Box component="nav" aria-label="操作" className="toperation-row">
       {effectiveStep ? (
         <>
+          <Box sx={{ flex: 1 }} />
           <Button
-            onClick={setupBack}
+            onClick={() => blinkThen(setupBack)}
             disabled={setupBackDisabled}
-            sx={{ minHeight: 56, minWidth: 96 }}
+            sx={{ minHeight: 56, minWidth: 105 }}
           >
             戻る
           </Button>
           <Button
-            onClick={confirmSetup}
+            onClick={() => blinkThen(confirmSetup)}
             disabled={setupNextDisabled}
-            sx={{ minHeight: 56, minWidth: 96 }}
+            sx={{ minHeight: 56, minWidth: 105 }}
           >
             次へ
           </Button>
-          <Box sx={{ flex: 1 }} />
-          {soundButton}
         </>
       ) : (
-        <>
-          {navItems.map((item) =>
-            menuButton({
-              key: item.id,
-              label: item.label,
-              active: tab === item.id,
-              onClick: () => setTab(item.id),
-            }),
-          )}
-          {soundButton}
-        </>
+        navItems.map((item) =>
+          menuButton({
+            key: item.id,
+            label: item.label,
+            active: tab === item.id,
+            onClick: () => blinkThen(() => setTab(item.id)),
+          }),
+        )
       )}
+    </Box>
+  );
+
+  // 最下部黒帯（exe BottomPanel 800x101: 左ボタン90x65、中央表示域286x20×3行、
+  // 右に音量・明るさ36x72）。ここはボタン2個＋エラー表示＋音/明るさのみ。
+  const noticeIsError = /足りません|できません|エラー/.test(notice);
+  const syncText = isDemo
+    ? 'デモモード'
+    : pending > 0
+      ? `未送信 ${pending}件`
+      : online
+        ? '同期済み'
+        : 'オフライン';
+  const renderBottomBand = () => (
+    <Box component="footer" aria-label="下部帯" className="tbottom-band">
+      <Button
+        className="tbottom-btn"
+        disabled={subScreenOpen || effectiveStep === 'mode'}
+        aria-current={effectiveStep === 'mode' ? 'page' : undefined}
+        onClick={() => blinkThen(() => setSetupStep('mode'))}
+      >
+        メニュー
+      </Button>
+      <Button
+        className="tbottom-btn"
+        disabled={subScreenOpen || !mode || !user || !currentEvent}
+        aria-current={!effectiveStep && tab === 'register' ? 'page' : undefined}
+        onClick={() =>
+          blinkThen(() => {
+            setSetupStep(null);
+            setTab('register');
+          })
+        }
+      >
+        レジ
+      </Button>
+      <Box className="tmsg-area" role="status" aria-live="polite">
+        <Box className={noticeIsError ? 'tmsg-row tmsg-row-error' : 'tmsg-row'}>
+          {notice}
+        </Box>
+        <Box
+          className={
+            !isDemo && (pending > 0 || !online)
+              ? 'tmsg-row tmsg-row-warn'
+              : 'tmsg-row tmsg-row-ok'
+          }
+        >
+          {effectiveStep ? '' : syncText}
+        </Box>
+        <Box className="tmsg-row">
+          {mode ? MODES[mode].label : ''}
+          {user ? `　${user}` : ''}
+          {currentEvent ? `　${currentEvent.name}` : ''}
+        </Box>
+      </Box>
+      <Button
+        className="tbottom-small"
+        aria-label={soundOn ? '操作音を切る' : '操作音を入れる'}
+        onClick={toggleSound}
+      >
+        {soundOn ? '音ON' : '音OFF'}
+      </Button>
+      <Button
+        className="tbottom-small"
+        aria-label={`明るさ ${Math.round(BRIGHTNESS_LEVELS[brightnessIdx] * 100)}%（押すと切替）`}
+        onClick={cycleBrightness}
+      >
+        ＊
+      </Button>
     </Box>
   );
 
@@ -2413,7 +2469,7 @@ export default function App() {
             // 下部メニューの上に配置
             position: 'fixed',
             right: 16,
-            bottom: 'calc(84px + env(safe-area-inset-bottom))',
+            bottom: 'calc(168px + env(safe-area-inset-bottom))',
             zIndex: 1100,
             height: 56,
             borderRadius: 0,
@@ -2661,6 +2717,7 @@ export default function App() {
           flexDirection: 'column',
           backgroundColor: TIMS.bg,
           overflow: 'hidden',
+          filter: `brightness(${BRIGHTNESS_LEVELS[brightnessIdx]})`,
         }}
       >
         {/* 上部ステータスバー（黒地・モード/ユーザー/イベント・時刻・モード選択） */}
@@ -2723,25 +2780,7 @@ export default function App() {
           <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green }}>
             {SCREEN_TITLES[screenKey]}
           </Typography>
-          <Box sx={{ flex: 1 }} />
-          {!effectiveStep && (
-            <Typography sx={{ fontSize: 16, color: online && pending === 0 ? TIMS.cyanPale : TIMS.yellow }}>
-              {isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '同期済み' : 'オフライン'}
-            </Typography>
-          )}
         </Box>
-        )}
-        {notice !== '' && (
-          <Box
-            sx={{
-              flexShrink: 0, px: 1.5, py: 0.5,
-              backgroundColor: '#000000', borderBottom: `1px solid ${TIMS.green}`,
-              display: 'flex', alignItems: 'center', gap: 1,
-            }}
-          >
-            <Typography sx={{ fontSize: 16, color: TIMS.green, flex: 1 }}>{notice}</Typography>
-            <Button size="small" onClick={() => setNotice('')}>閉じる</Button>
-          </Box>
         )}
         {/* 本文領域（サブ画面は全画面遷移） */}
         {subScreenOpen ? (
@@ -2751,9 +2790,10 @@ export default function App() {
             <Box sx={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
               {effectiveStep ? renderSetup() : renderMain()}
             </Box>
-            {renderBottomMenu()}
+            {renderOperationRow()}
           </>
         )}
+        {renderBottomBand()}
       </Box>
     </Box>
   );

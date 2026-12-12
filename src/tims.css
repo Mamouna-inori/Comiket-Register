@@ -104,7 +104,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 
 /* ---- 全画面選択（旧Selectドロップダウン） ---- */
 .tselect-screen{
-  position:fixed;inset:0;z-index:100;background:var(--bg);
+  position:fixed;inset:0;bottom:calc(82px + env(safe-area-inset-bottom));z-index:100;background:var(--bg);
   display:flex;flex-direction:column;
 }
 .tselect-screen-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -145,3 +145,34 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 }
 @keyframes tspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.tprogress{animation:none}}
+
+/* ---- ボタン点滅（TIMSButtonの_Blink相当。押下で淡黄色と面色を切替） ---- */
+@keyframes tbtn-blink{
+  0%,49%{background:var(--selected-bg);color:var(--selected-text)}
+  50%,100%{background:var(--blue);color:#fff}
+}
+.tbtn-blink{animation:tbtn-blink 0.24s steps(1) 2}
+@media (prefers-reduced-motion:reduce){.tbtn-blink{animation:none}}
+
+/* ---- 最下部黒帯（exe BottomPanel 800x101 の比率） ---- */
+.tbottom-band{
+  flex-shrink:0;display:flex;gap:6px;align-items:stretch;
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  background:#000;
+}
+.tbottom-btn{width:72px;min-height:64px;padding:4px 2px;flex-shrink:0}
+.tbottom-small{width:44px;min-height:64px;padding:4px 2px;flex-shrink:0}
+.tmsg-area{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;justify-content:center}
+.tmsg-row{
+  min-height:20px;padding:0 6px;display:flex;align-items:center;
+  background:#7d9888;color:#10201a;font-size:16px;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tmsg-row-warn{color:#5c4a00}
+.tmsg-row-error{background:#e5392a;color:#fff}
+.tmsg-row-ok{color:#0b3d2a}
+/* ---- 操作ボタン段（下部帯の上） ---- */
+.toperation-row{
+  flex-shrink:0;display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;
+  padding:8px;
+}

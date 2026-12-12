@@ -2,6 +2,16 @@
 // 見た目は tims.css の単色ベベルボタン・スレート地・黒帯で構成する。
 import React, { useState } from 'react';
 
+/** 押したボタンを短く点滅させる（TIMSの_Blink挙動）。遷移は妨げない */
+export function blinkButton(el: HTMLElement | null) {
+  if (!el) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.classList.remove('tbtn-blink');
+  void el.offsetWidth;
+  el.classList.add('tbtn-blink');
+  window.setTimeout(() => el.classList.remove('tbtn-blink'), 500);
+}
+
 type Sx = Record<string, unknown>;
 
 const SPACE_KEYS: Record<string, string[]> = {
@@ -161,7 +171,7 @@ export function Button(
       className={cls}
       style={mergeStyle(props)}
       disabled={disabled}
-      onClick={onClick}
+      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(e); }}
       {...rest}
     >
       {startIcon}
@@ -177,7 +187,7 @@ export function ButtonBase(props: CommonProps & { onClick?: () => void; disabled
       type="button"
       className={['tbtn', className ?? ''].join(' ')}
       style={mergeStyle(props)}
-      onClick={onClick}
+      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(); }}
       disabled={disabled}
       {...rest}
     >
@@ -199,7 +209,7 @@ export function IconButton(
       className={['tbtn', 'ticon-btn', size === 'small' ? 'tbtn-small' : '', className ?? ''].join(' ')}
       style={mergeStyle(props)}
       disabled={disabled}
-      onClick={onClick}
+      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(e); }}
       {...rest}
     >
       {children}
@@ -234,7 +244,7 @@ export function CardActionArea(
       type="button"
       className={['tcard-action', className ?? ''].join(' ')}
       style={mergeStyle(props)}
-      onClick={onClick}
+      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(); }}
       disabled={disabled}
       {...rest}
     >
@@ -483,19 +493,13 @@ export function Select(
               type="button"
               className={['tselect-item', i.value === pending ? 'tselect-item-selected' : ''].join(' ')}
               aria-pressed={i.value === pending}
-              onClick={() => setPending(i.value)}
+              onClick={(e) => { blinkButton(e.currentTarget); setPending(i.value); }}
             >
               {i.label}
             </button>
           ))}
         </div>
-        <div
-          style={{
-            flexShrink: 0, display: 'flex', gap: 8, padding: '8px 12px',
-            paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
-            background: '#000',
-          }}
-        >
+        <div className="toperation-row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="tbtn" onClick={() => setOpen(false)}>
             戻る
           </button>
