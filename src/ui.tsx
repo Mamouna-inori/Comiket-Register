@@ -59,7 +59,10 @@ export function installPressHold(): () => void {
 }
 
 /** 走査（スキャン）遷移の所要時間。exeの400ms周期より少し短く、操作を塞がない長さ */
-export const SCAN_MS = 320;
+export const SCAN_MS = 100;
+
+/** 前画面/次画面のページング切替を走査遷移へ知らせるイベント名 */
+const PAGE_SCAN_EVENT = 'tscan-page-change';
 
 /**
  * 古いディスプレイ風の走査更新: 画面遷移時に旧画面を保持し、
@@ -139,6 +142,16 @@ export function ScanTransition(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 前画面/次画面のページング切替も画面遷移と同じ走査ラグにする。
+  // 旧ページのクローンは pointerdown/keydown 時の capture(true) で保持済み。
+  // 連打時は最新の旧ページに差し替えて再開するだけなので操作は塞がない。
+  useEffect(() => {
+    const onPageChange = () => startScan();
+    window.addEventListener(PAGE_SCAN_EVENT, onPageChange);
+    return () => window.removeEventListener(PAGE_SCAN_EVENT, onPageChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 旧画面クローンを定期更新（遷移直前の状態を保持する）
   useEffect(() => { capture(); });
 
@@ -166,7 +179,6 @@ export function ScanTransition(props: {
       {scanning && (
         <>
           <div key={scanId} className="tscan-overlay" ref={overlayRef} aria-hidden="true" />
-          <div key={`line-${scanId}`} className="tscan-line" aria-hidden="true" />
         </>
       )}
     </div>
@@ -985,9 +997,14 @@ export function usePager(
   };
 }
 
-/** 前画面/次画面ボタン＋ページ表示（操作段に置く。端では無効=通常面のまま） */
+/** 前画面/次画面ボタン＋ページ表示（操作段に置く。端では無効=通常面のまま）。
+ *  ページが実際に変わる時だけ走査ラグを発火する（端では無効なので発火しない） */
 export function PageNav(props: { pager: Pager }) {
   const { pager } = props;
+  const go = (move: () => void) => () => {
+    move();
+    window.dispatchEvent(new Event(PAGE_SCAN_EVENT));
+  };
   return (
     <span className="tpage-nav">
       <span className="tpage-indicator" aria-label={`${pager.pageCount}ページ中${pager.page + 1}ページ`}>
@@ -997,7 +1014,7 @@ export function PageNav(props: { pager: Pager }) {
         type="button"
         className="tbtn tpage-btn"
         disabled={pager.page <= 0}
-        onClick={pager.prev}
+        onClick={go(pager.prev)}
       >
         前画面
       </button>
@@ -1005,7 +1022,7 @@ export function PageNav(props: { pager: Pager }) {
         type="button"
         className="tbtn tpage-btn"
         disabled={pager.page >= pager.pageCount - 1}
-        onClick={pager.next}
+        onClick={go(pager.next)}
       >
         次画面
       </button>
