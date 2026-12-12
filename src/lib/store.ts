@@ -10,6 +10,7 @@ import {
   UserInfo,
   ALL_MODES,
   normalizeCounts,
+  stripUndefined,
   usesSharedCatalog,
 } from './types';
 import {
@@ -337,7 +338,15 @@ async function flushPending() {
       const head = pending[0];
       // set は冪等（UUID キー）。オフライン時は接続復帰まで解決しないため、
       // 解決するまでキューに残す（再読み込みしても localStorage から再送される）。
-      await set(ref(getDb(), head.path), head.value);
+      // set() が解決しないまま固まると flushing が戻らず以降の送信が
+      // 全て止まるため、20秒で見切って次回リトライに回す
+      // （set 自体は冪等なので二重送信になっても問題ない）。
+      await Promise.race([
+        set(ref(getDb(), head.path), stripUndefined(head.value)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('flush timeout')), 20000),
+        ),
+      ]);
       pending = pending.filter((p) => p !== head);
       savePending();
       notify();
@@ -363,7 +372,7 @@ if (!isDemo && typeof window !== 'undefined') {
 function enqueue(path: string, value: unknown) {
   // 同一パスへの未送信書き込みは最新で置き換える
   pending = pending.filter((p) => p.path !== path);
-  pending.push({ path, value, ts: Date.now() });
+  pending.push({ path, value: stripUndefined(value), ts: Date.now() });
   savePending();
   notify();
   void flushPending();

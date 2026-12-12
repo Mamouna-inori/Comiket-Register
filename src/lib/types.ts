@@ -166,3 +166,21 @@ export function addCounts(a: Counts, b: Counts, sign = 1): Counts {
 export function yen(n: number): string {
   return `${n.toLocaleString('ja-JP')}円`;
 }
+
+/**
+ * Firebase RTDB の set() は undefined を含む値で例外を投げるため、
+ * 書き込み前に undefined のプロパティを再帰的に除去する。
+ * （除去しないと送信キュー先頭で詰まり、再読み込み＝localStorageの
+ * JSON化で undefined が落ちるまで未送信のままになる）
+ */
+export function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => stripUndefined(v)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) out[k] = stripUndefined(v);
+    }
+    return out as T;
+  }
+  return value;
+}

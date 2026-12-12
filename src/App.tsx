@@ -48,6 +48,7 @@ import {
   writeUser,
 } from './lib/store';
 import { collectUserNames, unionNames, validateUserName } from './lib/users';
+import { OperationScreen } from './operation';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const SOUND_KEY = 'comiket-register-sound-v1';
@@ -102,6 +103,7 @@ const SCREEN_CODES = {
   cash: 'C08AA',     // レジ金
   history: 'S00AA',  // 履歴
   summary: 'D01AA',  // 集計・精算
+  operation: 'D01AB', // 運転情報（exe D01ABそのまま。makuモードのみ）
 } as const;
 // タイトルは TIMS 固有文言ではなくレジアプリの用語にする（画面コードのみ残す）
 const SCREEN_TITLES = {
@@ -114,6 +116,7 @@ const SCREEN_TITLES = {
   cash: 'レジ金',
   history: '履歴',
   summary: '集計・精算',
+  operation: '運転情報',
 } as const;
 
 // ---- TIMS 風ビープ音（WebAudio 生成、素材なし） ----
@@ -558,7 +561,7 @@ function UserManageScreen(props: {
   if (editing) {
     return (
       <UserNameScreen
-        title={editing === 'new' ? 'ユーザーを追加' : '名前を変更'}
+        title="ユーザー編集"
         initialName={editing === 'new' ? '' : editing.name}
         existingNames={existingNames}
         excludeName={editing === 'new' ? undefined : editing.name}
@@ -660,8 +663,7 @@ function CheckoutScreen(props: {
   onConfirm: (sale: LedgerEntry, adjust: LedgerEntry | null, result: ChangeResult) => void;
 }) {
   const [received, setReceived] = useState<Counts>(emptyCounts());
-  // 受け取った金種の手動指定（通常は金額入力→標準構成で記録する）
-  const [manualReceived, setManualReceived] = useState(false);
+  // 受け取った額は金額入力のみ（受取金種は標準構成で記録する。手動指定なし）
   // お釣りをちょうど作れない場合のみ、確定前に実際に渡す金種を指定する逃げ道
   const [manualChange, setManualChange] = useState(false);
   const [manualChangeCounts, setManualChangeCounts] = useState<Counts>(emptyCounts());
@@ -686,7 +688,6 @@ function CheckoutScreen(props: {
 
   const setReceivedAmount = (counts: Counts) => {
     setReceived(counts);
-    setManualReceived(false);
     setManualChange(false);
   };
   const setQuick = (kind: 'exact' | number) => {
@@ -773,18 +774,6 @@ function CheckoutScreen(props: {
               setReceivedAmount(makeChange(v, unlimited) ?? emptyCounts());
             }}
           />
-          <ToggleButton
-            checked={manualReceived}
-            label="受け取った金種を手動で指定"
-            onChange={setManualReceived}
-          />
-          {manualReceived && (
-            <CountsEditor
-              label="受け取った金種"
-              value={received}
-              onChange={(c) => { setReceived(c); setManualChange(false); }}
-            />
-          )}
           {receivedTotal < props.total && (
             <Alert severity="warning">あと {yen(props.total - receivedTotal)} 足りません</Alert>
           )}
@@ -953,7 +942,7 @@ function ReserveScreen(props: {
   const [note, setNote] = useState('');
   const total = countsTotal(counts);
   return (
-    <FullScreen code="C07AF" title="準備金・予備金を追加" onClose={props.onClose}>
+    <FullScreen code="C07AF" title="予備金追加" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
           <UserSelect users={props.users} value={target} onChange={setTarget} label="入れた人（対象ユーザー）" code="C07AF" />
@@ -1018,7 +1007,7 @@ function WithdrawScreen(props: {
     actualTotal === amount && !overCounts &&
     (suggestion !== null || manual);
   return (
-    <FullScreen code="C07BA" title={props.settlement ? '配分の支払いを記録' : '途中出金'} onClose={props.onClose}>
+    <FullScreen code="C07BA" title="出金記録" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
           <UserSelect
@@ -1128,7 +1117,7 @@ function AdjustScreen(props: {
     DENOMINATIONS.some((d) => (counts[String(d)] || 0) > (props.drawer[String(d)] || 0));
   const kindLabel = { expense: '経費支出', shortage: '現金不足', surplus: '現金余剰' }[kind];
   return (
-    <FullScreen code="C07BB" title="調整（経費・現金過不足）" onClose={props.onClose}>
+    <FullScreen code="C07BB" title="過不足調整" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
           <FormControl fullWidth size="small">
@@ -1241,7 +1230,7 @@ function TransferScreen(props: {
     actualTotal === amount && !overCounts &&
     (suggestion !== null || manual) && toEvent !== null && counterpart !== undefined;
   return (
-    <FullScreen code="C07BD" title={props.settlement ? '配分を他モードへ受け渡し' : '他モードへ受け渡し'} onClose={props.onClose}>
+    <FullScreen code="C07BF" title="団体間調整" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
           <Alert severity="info">
@@ -1250,7 +1239,7 @@ function TransferScreen(props: {
           <FormControl fullWidth size="small">
             <InputLabel>相手モード</InputLabel>
             <Select
-              code="C07BD"
+              code="C07BF"
               label="相手モード"
               value={toMode}
               onChange={(e) => {
@@ -1275,7 +1264,7 @@ function TransferScreen(props: {
             <FormControl fullWidth size="small">
               <InputLabel>受け入れ先イベント（{MODES[toMode].label}）</InputLabel>
               <Select
-                code="C07BD"
+                code="C07BF"
                 label={`受け入れ先イベント（${MODES[toMode].label}）`}
                 value={toEventId}
                 onChange={(e) => setToEventId(e.target.value)}
@@ -1292,7 +1281,7 @@ function TransferScreen(props: {
             onChange={setTarget}
             label="配分を受け取る人（対象ユーザー）"
             disabled={!!props.settlement}
-            code="C07BD"
+            code="C07BF"
           />
           <Alert severity="info">
             {target} のこのイベントでの{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金＋調整＋受入−送出）'}:{' '}
@@ -1379,7 +1368,7 @@ function ItemScreen(props: {
   const [recipient, setRecipient] = useState(props.initial?.recipient ?? props.actor);
   const valid = name.trim().length > 0 && price >= 0 && (unlimited || stock >= 0);
   return (
-    <FullScreen code="C07AB" title={props.initial ? '頒布物を編集' : '頒布物を登録'} onClose={props.onClose}>
+    <FullScreen code="C07AB" title="頒布物管理" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
           <TextField label="名称" value={name} onChange={(e) => setName(e.target.value)} />
@@ -1494,7 +1483,7 @@ function EventScreen(props: {
 // ---------------- 本体 ----------------
 
 type SetupStep = 'mode' | 'user' | 'event' | null;
-type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary';
+type TabId = 'menu' | 'register' | 'items' | 'cash' | 'history' | 'summary' | 'operation';
 
 export default function App() {
   useStoreTick();
@@ -2145,6 +2134,10 @@ export default function App() {
               { label: 'レジ金', onClick: () => setTab('cash') },
               { label: '履歴', onClick: () => setTab('history') },
               { label: '集計・精算', onClick: () => setTab('summary') },
+              // 運転情報はまくモードのみ（TrainLCDController v2 追跡表示）
+              ...(mode === 'maku'
+                ? [{ label: '運転情報', onClick: () => setTab('operation') }]
+                : []),
               { label: 'ユーザー管理', onClick: () => setUserManageOpen(true) },
               {
                 label: 'イベント選択',
@@ -2384,6 +2377,8 @@ export default function App() {
             )}
           </Stack>
         )}
+
+        {tab === 'operation' && mode === 'maku' && <OperationScreen />}
 
         {tab === 'summary' && (
           <Stack spacing={1} className="tscroll-area tsummary-layout">
@@ -2699,7 +2694,7 @@ export default function App() {
   )}
   {userNameScreen && mode && (
     <UserNameScreen
-      title={userNameScreen.target ? '名前を変更' : 'ユーザーを追加'}
+      title="ユーザー編集"
       initialName={userNameScreen.target?.name ?? ''}
       existingNames={allSavedNames}
       excludeName={userNameScreen.target?.name}
