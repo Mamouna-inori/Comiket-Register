@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -8,13 +8,8 @@ import {
   CardActionArea,
   CardContent,
   Checkbox,
-  Chip,
   CircularProgress,
   CssBaseline,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   FormControl,
   FormControlLabel,
@@ -27,7 +22,6 @@ import {
   MenuItem,
   Paper,
   Select,
-  Snackbar,
   Stack,
   Switch,
   TextField,
@@ -46,22 +40,9 @@ import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import DownloadIcon from '@mui/icons-material/Download';
-import CloudOffIcon from '@mui/icons-material/CloudOff';
-import CloudDoneIcon from '@mui/icons-material/CloudDone';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import EventIcon from '@mui/icons-material/Event';
-import GroupsIcon from '@mui/icons-material/Groups';
-import LightbulbIcon from '@mui/icons-material/Lightbulb';
-import StorefrontIcon from '@mui/icons-material/Storefront';
-import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
-import Inventory2Icon from '@mui/icons-material/Inventory2';
-import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
-import HistoryIcon from '@mui/icons-material/History';
-import BarChartIcon from '@mui/icons-material/BarChart';
 import {
   Counts,
   DENOMINATIONS,
@@ -109,27 +90,27 @@ const SOUND_KEY = 'comiket-register-sound-v1';
 // ---- E233系 TIMS モニタ再現デザイン ----
 // 実車写真（運転情報画面 D01AB）と行先表示器シミュレーターの TIMS 設定画面を
 // 参考に、レイアウト・配色のみを自前実装で再現する（素材・コードの流用なし）。
-// 黒い上部ステータスバー／スレートグレー地 (#475555)／緑の画面タイトル／
-// シアンの列車番号・強調／黄の警告／青いメニューボタン列が基本構成。
+// 黒い上部ステータスバー／平坦なスレート青灰地／緑の画面タイトル／
+// シアンの強調／黄の警告／平坦な青のメニューボタン列が基本構成。グラデーション・装飾なし。
 const TIMS = {
   bezel: '#050505',
   header: '#000000',
-  bg: '#475555',          // 画面地（スレートグレー）
-  panel: '#3d4a4a',       // パネル面
-  panelDark: '#2e3a3a',   // 暗いパネル（編成表示・入力欄の地）
-  panelLight: '#556666',
-  line: '#9db3b3',        // 罫線
-  lineDim: '#6b7f7f',
+  bg: '#42586a',          // 画面地（実車写真の平坦なスレート青灰）
+  panel: '#3a4f5f',       // パネル面
+  panelDark: '#2e4250',   // 暗いパネル（入力欄の地）
+  panelLight: '#4b6274',
+  line: '#a8c0d0',        // 罫線
+  lineDim: '#6d8598',
   text: '#ffffff',
-  textDim: '#c8d6d6',
+  textDim: '#c9d8e2',
   green: '#2bff62',       // 画面タイトル・正常表示
   cyan: '#37e6ff',        // 列車番号・強調
   cyanPale: '#aae2ff',
-  yellow: '#fffb3c',      // 警告・選択中
+  yellow: '#fffb3c',      // 警告
   red: '#ff5252',
-  blueTop: '#2f7fc4',     // メニューボタン（グラデーション）
-  blueBottom: '#123f68',
-  blueBorder: '#a8dcff',
+  blue: '#1e6db0',        // ボタン（平坦な青地）
+  blueHover: '#2a7dc0',
+  blueBorder: '#bfe3ff',
   selectedBg: '#aef3ff',  // 選択中ボタン反転
   selectedText: '#06222e',
 } as const;
@@ -148,10 +129,10 @@ interface ColorScheme {
   inverseSurface: string; inverseOnSurface: string; inversePrimary: string;
 }
 
-function timsScheme(accent: string, accentDark: string): ColorScheme {
+function timsScheme(): ColorScheme {
   return {
-    primary: accent, onPrimary: '#04140c',
-    primaryContainer: accentDark, onPrimaryContainer: '#ffffff',
+    primary: TIMS.cyan, onPrimary: '#04222e',
+    primaryContainer: TIMS.panelDark, onPrimaryContainer: '#ffffff',
     secondary: TIMS.cyan, onSecondary: '#04222e',
     secondaryContainer: '#14506e', onSecondaryContainer: '#dff6ff',
     tertiary: TIMS.yellow, onTertiary: '#2e2a00',
@@ -164,28 +145,14 @@ function timsScheme(accent: string, accentDark: string): ColorScheme {
     surfaceContainerLowest: '#101818', surfaceContainerLow: TIMS.panel,
     surfaceContainer: TIMS.panel, surfaceContainerHigh: '#465757',
     surfaceContainerHighest: TIMS.panelLight,
-    inverseSurface: '#000000', inverseOnSurface: '#ffffff', inversePrimary: accent,
+    inverseSurface: '#000000', inverseOnSurface: '#ffffff', inversePrimary: TIMS.cyan,
   };
 }
 
-const MODE_SCHEMES: Record<ModeId, { description: string; scheme: ColorScheme }> = {
-  maku: {
-    description: 'LED・方向幕まわりのレジ。頒布物はイベントごとに管理します。',
-    scheme: timsScheme('#2bff62', '#0d5c2e'),
-  },
-  yakiri: {
-    description: '統括部のレジ。頒布物一覧は関西支部と共通、台帳は支部ごとに分離します。',
-    scheme: timsScheme('#37e6ff', '#14506e'),
-  },
-  'yakiri-kansai': {
-    description: '関西支部のレジ。頒布物一覧は統括部と共通、台帳は支部ごとに分離します。',
-    scheme: timsScheme('#ffb300', '#6e4a00'),
-  },
-};
-const MODE_ICONS: Record<ModeId, typeof LightbulbIcon> = {
-  maku: LightbulbIcon,
-  yakiri: GroupsIcon,
-  'yakiri-kansai': StorefrontIcon,
+const MODE_DESCRIPTIONS: Record<ModeId, string> = {
+  maku: '頒布物はイベントごとに管理します。',
+  yakiri: '頒布物一覧は関西支部と共通、台帳は支部ごとに分離します。',
+  'yakiri-kansai': '頒布物一覧は統括部と共通、台帳は支部ごとに分離します。',
 };
 
 // 画面コード（実車 TIMS の画面ID体系に寄せて割り当て）
@@ -231,6 +198,147 @@ function beep(freq = 2093, ms = 55, delayMs = 0) {
 function confirmBeep() {
   beep(1568, 70);
   beep(2093, 110, 90);
+}
+
+
+// ---- 全画面遷移（TIMS にはモーダルダイアログが無い） ----
+// 設定・入力・確認はすべて画面コード付きの全画面として表示する。
+// ブラウザの戻る操作は history に1段積んで受け、入力途中なら破棄確認画面を出す。
+const CLOSE_LABELS = ['キャンセル', '戻る', '閉じる', 'やめる'];
+
+function FullScreen(props: {
+  code: string;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const [dirty, setDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const stateRef = useRef({ dirty: false, confirmDiscard: false, closed: false });
+  stateRef.current.dirty = dirty;
+  stateRef.current.confirmDiscard = confirmDiscard;
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
+
+  useEffect(() => {
+    window.history.pushState({ timsScreen: props.code }, '');
+    const onPop = () => {
+      if (stateRef.current.closed) return;
+      if (stateRef.current.confirmDiscard) {
+        // 破棄確認中の戻る = 入力画面へ戻る
+        setConfirmDiscard(false);
+        window.history.pushState({ timsScreen: props.code }, '');
+      } else if (stateRef.current.dirty) {
+        setConfirmDiscard(true);
+        window.history.pushState({ timsScreen: props.code }, '');
+      } else {
+        stateRef.current.closed = true;
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // 確定等で親が閉じた場合も積んだ history を戻す
+      if (!stateRef.current.closed) {
+        stateRef.current.closed = true;
+        if ((window.history.state as { timsScreen?: string } | null)?.timsScreen) {
+          window.history.back();
+        }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ボタン等で閉じる場合は積んだ history を1段戻してから閉じる
+  const close = () => {
+    if (stateRef.current.closed) return;
+    stateRef.current.closed = true;
+    window.history.back();
+    onCloseRef.current();
+  };
+
+  if (confirmDiscard) {
+    return (
+      <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <ScreenTitleRow code="C07CB" title="入力破棄確認" />
+        <ScreenBody>
+          <Typography>入力途中の内容があります。破棄して戻りますか？</Typography>
+        </ScreenBody>
+        <ScreenActions>
+          <Button onClick={() => setConfirmDiscard(false)}>入力に戻る</Button>
+          <Box sx={{ flex: 1 }} />
+          <Button color="error" variant="contained" onClick={close}>破棄して戻る</Button>
+        </ScreenActions>
+      </Box>
+    );
+  }
+  return (
+    <Box
+      sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+      onChangeCapture={() => setDirty(true)}
+      onClickCapture={(e) => {
+        const btn = (e.target as HTMLElement).closest('button');
+        if (!btn) return;
+        const label = (btn.textContent ?? '').trim();
+        if (!CLOSE_LABELS.includes(label) && btn.closest('[data-screen-body]')) {
+          setDirty(true);
+        }
+        if (CLOSE_LABELS.includes(label)) {
+          if (dirty) {
+            e.preventDefault();
+            e.stopPropagation();
+            setConfirmDiscard(true);
+          } else {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+          }
+        }
+      }}
+    >
+      <ScreenTitleRow code={props.code} title={props.title} />
+      {props.children}
+    </Box>
+  );
+}
+
+function ScreenTitleRow(props: { code: string; title: string }) {
+  return (
+    <Box
+      sx={{
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.5,
+        px: 1.5, py: 0.5, borderBottom: `1px solid ${TIMS.lineDim}`,
+      }}
+    >
+      <Typography sx={{ fontSize: 16, color: '#ffffff' }}>{props.code}</Typography>
+      <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green, overflowWrap: 'anywhere' }}>
+        {props.title}
+      </Typography>
+    </Box>
+  );
+}
+
+function ScreenBody(props: { children: React.ReactNode }) {
+  return (
+    <Box data-screen-body sx={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', px: 2, py: 2 }}>
+      <Box sx={{ maxWidth: 720, mx: 'auto' }}>{props.children}</Box>
+    </Box>
+  );
+}
+
+function ScreenActions(props: { children: React.ReactNode }) {
+  return (
+    <Box
+      sx={{
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap',
+        px: 1.5, pt: 1, pb: 'max(8px, env(safe-area-inset-bottom))',
+        backgroundColor: '#101818', borderTop: `1px solid ${TIMS.lineDim}`,
+      }}
+    >
+      {props.children}
+    </Box>
+  );
 }
 
 function useClock() {
@@ -321,7 +429,7 @@ function CountsEditor(props: {
           const over = max !== undefined && count > max;
           return (
             <Grid key={d} size={{ xs: 4, sm: 4 }}>
-              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: '3px', borderColor: over ? 'error.main' : undefined }}>
+              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: 0, borderColor: over ? 'error.main' : undefined }}>
                 <Typography variant="caption" color={over ? 'error' : 'text.secondary'}>
                   {d.toLocaleString()}円{max !== undefined ? ` / 在庫${max}` : ''}
                 </Typography>
@@ -359,11 +467,9 @@ function DenomChips({ counts }: { counts: Counts }) {
   const parts = DENOMINATIONS.filter((d) => (c[String(d)] || 0) !== 0);
   if (parts.length === 0) return <Typography variant="body2" color="text.secondary">なし</Typography>;
   return (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-      {parts.map((d) => (
-        <Chip key={d} size="small" label={`${d.toLocaleString()}円×${c[String(d)]}`} />
-      ))}
-    </Stack>
+    <Typography variant="body2">
+      {parts.map((d) => `${d.toLocaleString()}円×${c[String(d)]}`).join('　')}
+    </Typography>
   );
 }
 
@@ -386,7 +492,7 @@ function UserSelect(props: {
   );
 }
 
-function UserNameDialog(props: {
+function UserNameScreen(props: {
   title: string;
   initialName: string;
   existingNames: string[];
@@ -413,9 +519,8 @@ function UserNameDialog(props: {
     }
   };
   return (
-    <Dialog open onClose={saving ? undefined : props.onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{props.title}</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07AC" title={props.title} onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField
             label="ユーザー名"
@@ -432,18 +537,18 @@ function UserNameDialog(props: {
             </Alert>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose} disabled={saving}>キャンセル</Button>
         <Button variant="contained" onClick={() => void save()} disabled={saving}>
           {saving ? '保存中…' : '保存'}
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function UserManageDialog(props: {
+function UserManageScreen(props: {
   users: UserInfo[];
   existingNames: string[];
   onClose: () => void;
@@ -452,11 +557,23 @@ function UserManageDialog(props: {
 }) {
   const [editing, setEditing] = useState<UserInfo | 'new' | null>(null);
   const existingNames = props.existingNames;
+  if (editing) {
+    return (
+      <UserNameScreen
+        title={editing === 'new' ? 'ユーザーを追加' : '名前を変更'}
+        initialName={editing === 'new' ? '' : editing.name}
+        existingNames={existingNames}
+        excludeName={editing === 'new' ? undefined : editing.name}
+        onClose={() => setEditing(null)}
+        onSave={(name) =>
+          editing === 'new' ? props.onAdd(name) : props.onRename(editing, name)
+        }
+      />
+    );
+  }
   return (
-    <>
-      <Dialog open onClose={props.onClose} fullWidth maxWidth="xs">
-        <DialogTitle>ユーザー管理</DialogTitle>
-        <DialogContent>
+      <FullScreen code="C07AD" title="ユーザー管理" onClose={props.onClose}>
+        <ScreenBody>
           <List>
             {props.users.map((u) => (
               <ListItem
@@ -475,28 +592,15 @@ function UserManageDialog(props: {
           <Typography variant="body2" color="text.secondary">
             台帳の参照を守るため、ユーザーの削除はできません。
           </Typography>
-        </DialogContent>
-        <DialogActions>
+        </ScreenBody>
+        <ScreenActions>
           <Button startIcon={<PersonAddIcon />} onClick={() => setEditing('new')}>
             ユーザー追加
           </Button>
           <Box sx={{ flex: 1 }} />
           <Button onClick={props.onClose}>閉じる</Button>
-        </DialogActions>
-      </Dialog>
-      {editing && (
-        <UserNameDialog
-          title={editing === 'new' ? 'ユーザーを追加' : '名前を変更'}
-          initialName={editing === 'new' ? '' : editing.name}
-          existingNames={existingNames}
-          excludeName={editing === 'new' ? undefined : editing.name}
-          onClose={() => setEditing(null)}
-          onSave={(name) =>
-            editing === 'new' ? props.onAdd(name) : props.onRename(editing, name)
-          }
-        />
-      )}
-    </>
+        </ScreenActions>
+      </FullScreen>
   );
 }
 
@@ -533,9 +637,9 @@ function entryDetail(e: LedgerEntry): string {
   return e.note ?? '';
 }
 
-// ---------------- ダイアログ群 ----------------
+// ---------------- 全画面群 ----------------
 
-function CheckoutDialog(props: {
+function CheckoutScreen(props: {
   lines: SaleLine[];
   total: number;
   drawer: Counts;
@@ -604,9 +708,8 @@ function CheckoutDialog(props: {
   };
 
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>会計 — 合計 {yen(props.total)}</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C01AA" title={`会計 — 合計 ${yen(props.total)}`} onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Box>
             {props.lines.map((l) => (
@@ -670,18 +773,18 @@ function CheckoutDialog(props: {
             </>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>戻る</Button>
         <Button variant="contained" disabled={!canConfirm} onClick={confirm}>
           会計を確定
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function ReserveDialog(props: {
+function ReserveScreen(props: {
   users: string[];
   actor: string;
   onClose: () => void;
@@ -692,16 +795,15 @@ function ReserveDialog(props: {
   const [note, setNote] = useState('');
   const total = countsTotal(counts);
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>準備金・予備金を追加</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07AF" title="準備金・予備金を追加" onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <UserSelect users={props.users} value={target} onChange={setTarget} label="入れた人（対象ユーザー）" />
           <CountsEditor label="入れる金種" value={counts} onChange={setCounts} />
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -715,12 +817,12 @@ function ReserveDialog(props: {
         >
           {yen(total)} を追加
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function WithdrawDialog(props: {
+function WithdrawScreen(props: {
   users: string[];
   actor: string;
   drawer: Counts;
@@ -757,9 +859,8 @@ function WithdrawDialog(props: {
     actualTotal === amount && !overCounts &&
     (suggestion !== null || manual);
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{props.settlement ? '配分の支払いを記録' : '途中出金'}</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07BA" title={props.settlement ? '配分の支払いを記録' : '途中出金'} onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <UserSelect
             users={props.users}
@@ -825,8 +926,8 @@ function WithdrawDialog(props: {
           )}
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -840,12 +941,12 @@ function WithdrawDialog(props: {
         >
           {props.settlement ? `${yen(amount)} の支払いを記録` : `${yen(amount)} を出金`}
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function AdjustDialog(props: {
+function AdjustScreen(props: {
   users: string[];
   actor: string;
   drawer: Counts;
@@ -863,9 +964,8 @@ function AdjustDialog(props: {
     DENOMINATIONS.some((d) => (counts[String(d)] || 0) > (props.drawer[String(d)] || 0));
   const kindLabel = { expense: '経費支出', shortage: '現金不足', surplus: '現金余剰' }[kind];
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>調整（経費・現金過不足）</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07BB" title="調整（経費・現金過不足）" onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FormControl fullWidth size="small">
             <InputLabel>種別</InputLabel>
@@ -885,8 +985,8 @@ function AdjustDialog(props: {
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
           {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -903,13 +1003,13 @@ function AdjustDialog(props: {
         >
           調整を記録（{yen(sign * total)}）
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
 
-function TransferDialog(props: {
+function TransferScreen(props: {
   users: string[];
   actor: string;
   drawer: Counts;
@@ -966,11 +1066,8 @@ function TransferDialog(props: {
     actualTotal === amount && !overCounts &&
     (suggestion !== null || manual) && toEvent !== null && counterpart !== undefined;
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>
-        {props.settlement ? '配分を他モードへ受け渡し' : '他モードへ受け渡し'}
-      </DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07BD" title={props.settlement ? '配分を他モードへ受け渡し' : '他モードへ受け渡し'} onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Alert severity="info">
             {MODES[props.fromMode].label}のこのイベントから、相手モードのイベントへ現金を渡します。
@@ -1079,8 +1176,8 @@ function TransferDialog(props: {
           {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -1092,12 +1189,12 @@ function TransferDialog(props: {
         >
           {yen(amount)} を受け渡す
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function ItemDialog(props: {
+function ItemScreen(props: {
   users: string[];
   actor: string;
   initial: Item | null;
@@ -1111,9 +1208,8 @@ function ItemDialog(props: {
   const [recipient, setRecipient] = useState(props.initial?.recipient ?? props.actor);
   const valid = name.trim().length > 0 && price >= 0 && (unlimited || stock >= 0);
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{props.initial ? '頒布物を編集' : '頒布物を登録'}</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07AB" title={props.initial ? '頒布物を編集' : '頒布物を登録'} onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField label="名称" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField
@@ -1137,8 +1233,8 @@ function ItemDialog(props: {
             <Alert severity="info">価格・受取人の変更は過去の売上には遡及しません。</Alert>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -1158,12 +1254,12 @@ function ItemDialog(props: {
         >
           保存
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
-function EventDialog(props: {
+function EventScreen(props: {
   events: EventInfo[];
   sharedCatalog: boolean;
   onClose: () => void;
@@ -1177,9 +1273,8 @@ function EventDialog(props: {
   const copyCount = copyFrom ? getItemsOf(copyFrom).filter((i) => !i.archived).length : 0;
   const copyLoading = copyFrom !== '' && copyData !== null && !copyData.loaded;
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>イベントを作成</DialogTitle>
-      <DialogContent>
+    <FullScreen code="C07AE" title="イベントを作成" onClose={props.onClose}>
+      <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField label="イベント名（例: C109）" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
@@ -1210,8 +1305,8 @@ function EventDialog(props: {
             </Alert>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions>
+      </ScreenBody>
+      <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
@@ -1220,8 +1315,8 @@ function EventDialog(props: {
         >
           作成
         </Button>
-      </DialogActions>
-    </Dialog>
+      </ScreenActions>
+    </FullScreen>
   );
 }
 
@@ -1243,7 +1338,7 @@ export default function App() {
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
   const [tab, setTab] = useState<TabId>('register');
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [snackbar, setSnackbar] = useState('');
+  const [notice, setNotice] = useState('');
   const [wakeLock, setWakeLock] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [reserveOpen, setReserveOpen] = useState(false);
@@ -1256,11 +1351,11 @@ export default function App() {
     counts: Counts;
     method: 'withdraw' | 'transfer';
   } | null>(null);
-  const [itemDialog, setItemDialog] = useState<Item | 'new' | null>(null);
-  const [eventDialogOpen, setEventDialogOpen] = useState(false);
+  const [itemScreen, setItemScreen] = useState<Item | 'new' | null>(null);
+  const [eventScreenOpen, setEventScreenOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
   const [userManageOpen, setUserManageOpen] = useState(false);
-  const [userNameDialog, setUserNameDialog] = useState<{
+  const [userNameScreen, setUserNameScreen] = useState<{
     target: UserInfo | null;
     selectAfter: boolean;
   } | null>(null);
@@ -1269,8 +1364,15 @@ export default function App() {
 
   useWakeLock(wakeLock);
 
+  // 結果表示は画面内の帯で伝える（浮遊要素は使わない）。数秒で自動消去
+  useEffect(() => {
+    if (notice === '') return;
+    const id = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
   const { mode } = selection;
-  const scheme = MODE_SCHEMES[mode ?? 'yakiri'].scheme;
+  const scheme = useMemo(() => timsScheme(), []);
   const now = useClock();
 
   const toggleSound = () => {
@@ -1335,7 +1437,7 @@ export default function App() {
           caption: { fontSize: 16, lineHeight: 1.5 },
           button: { fontSize: 16, lineHeight: 1.25 },
         },
-        shape: { borderRadius: 3 },
+        shape: { borderRadius: 0 },
         components: {
           MuiCssBaseline: {
             styleOverrides: {
@@ -1358,7 +1460,7 @@ export default function App() {
               root: {
                 backgroundImage: 'none',
                 backgroundColor: TIMS.panel,
-                borderRadius: 3,
+                borderRadius: 0,
                 boxShadow: 'none',
                 '&.MuiPaper-outlined': { border: `1px solid ${TIMS.lineDim}` },
               },
@@ -1369,7 +1471,7 @@ export default function App() {
               root: {
                 backgroundImage: 'none',
                 backgroundColor: TIMS.panel,
-                borderRadius: 3,
+                borderRadius: 0,
                 boxShadow: 'none',
               },
               outlined: { border: `1px solid ${TIMS.lineDim}` },
@@ -1380,22 +1482,18 @@ export default function App() {
           MuiButton: {
             styleOverrides: {
               root: {
-                borderRadius: 3,
+                borderRadius: 0,
                 minHeight: 48,
                 padding: '8px 16px',
                 textTransform: 'none',
                 boxShadow: 'none',
                 color: '#ffffff',
-                background: `linear-gradient(180deg, ${TIMS.blueTop} 0%, #1d5c8f 55%, ${TIMS.blueBottom} 100%)`,
+                backgroundColor: TIMS.blue,
                 border: `1px solid ${TIMS.blueBorder}`,
-                '&:hover': {
-                  background: `linear-gradient(180deg, #3a8fd4 0%, #256da6 55%, #174a75 100%)`,
-                  boxShadow: 'none',
-                },
+                '&:hover': { backgroundColor: TIMS.blueHover, boxShadow: 'none' },
                 '&:active': {
-                  background: TIMS.selectedBg,
+                  backgroundColor: TIMS.selectedBg,
                   color: TIMS.selectedText,
-                  transform: 'translateY(1px)',
                 },
                 '&.Mui-disabled': {
                   background: '#5a6666',
@@ -1409,11 +1507,11 @@ export default function App() {
                 background: 'transparent',
                 border: '1px solid transparent',
                 color: TIMS.cyanPale,
-                '&:hover': { background: 'rgba(55,230,255,0.12)' },
+                '&:hover': { backgroundColor: TIMS.panelLight },
                 '&:active': { background: TIMS.selectedBg, color: TIMS.selectedText },
               },
               colorError: {
-                background: 'linear-gradient(180deg, #b03a3a 0%, #7c1d1d 100%)',
+                backgroundColor: '#a02c2c',
                 borderColor: '#ffb3ab',
               },
               sizeLarge: { minHeight: 56, fontSize: 18, padding: '10px 20px' },
@@ -1423,30 +1521,12 @@ export default function App() {
           MuiIconButton: {
             styleOverrides: {
               root: {
-                width: 48, height: 48, borderRadius: 3,
+                width: 48, height: 48, borderRadius: 0,
                 color: TIMS.cyanPale,
-                '&:hover': { backgroundColor: 'rgba(55,230,255,0.12)' },
+                '&:hover': { backgroundColor: TIMS.panelLight },
                 '&:active': { backgroundColor: TIMS.selectedBg, color: TIMS.selectedText },
               },
               sizeSmall: { width: 44, height: 44 },
-            },
-          },
-          // チップは矩形の表示枠として使う（シアン/黄文字の黒地）
-          MuiChip: {
-            styleOverrides: {
-              root: {
-                height: 30, borderRadius: 2, fontSize: 14,
-                backgroundColor: '#101818', color: TIMS.cyanPale,
-                border: `1px solid ${TIMS.lineDim}`,
-              },
-              colorPrimary: { backgroundColor: scheme.primaryContainer, color: '#ffffff', border: `1px solid ${scheme.primary}` },
-              colorSecondary: { backgroundColor: '#14506e', color: '#dff6ff', border: `1px solid ${TIMS.cyan}` },
-              colorWarning: { backgroundColor: '#000000', color: TIMS.yellow, border: `1px solid ${TIMS.yellow}` },
-              colorError: { backgroundColor: '#000000', color: '#ff8a80', border: '1px solid #ff8a80' },
-              colorSuccess: { backgroundColor: '#000000', color: TIMS.green, border: `1px solid ${TIMS.green}` },
-              sizeSmall: { height: 30, fontSize: 16 },
-              label: { paddingLeft: 8, paddingRight: 8 },
-              icon: { marginLeft: 6, fontSize: 16 },
             },
           },
           MuiAppBar: {
@@ -1458,58 +1538,12 @@ export default function App() {
               },
             },
           },
-          // ダイアログ = TIMS 設定画面（暗いパネル、緑タイトル、内部スクロール）
-          MuiDialog: {
-            styleOverrides: {
-              root: { '& .MuiBackdrop-root': { backgroundColor: 'rgba(0,0,0,0.72)' } },
-              paper: {
-                backgroundColor: TIMS.bg,
-                border: `2px solid ${TIMS.line}`,
-                borderRadius: 3,
-                margin: 12,
-                width: 'calc(100% - 24px)',
-                maxHeight: 'calc(100dvh - 24px)',
-                boxShadow: 'none',
-              },
-            },
-          },
-          MuiDialogTitle: {
-            styleOverrides: {
-              root: {
-                flexShrink: 0,
-                padding: '12px 16px 8px',
-                fontSize: 32, lineHeight: 1.25,
-                color: TIMS.green,
-                backgroundColor: '#101818',
-                borderBottom: `1px solid ${TIMS.lineDim}`,
-              },
-            },
-          },
-          MuiDialogContent: {
-            styleOverrides: {
-              root: {
-                flex: '1 1 auto', overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch', padding: '16px',
-              },
-            },
-          },
-          MuiDialogActions: {
-            styleOverrides: {
-              root: {
-                flexShrink: 0, padding: '12px 16px',
-                paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
-                gap: 8, flexWrap: 'wrap',
-                backgroundColor: '#101818',
-                borderTop: `1px solid ${TIMS.lineDim}`,
-              },
-            },
-          },
           MuiMenu: {
             styleOverrides: {
               paper: {
                 backgroundColor: TIMS.panelDark,
                 border: `1px solid ${TIMS.line}`,
-                borderRadius: 2,
+                borderRadius: 0,
                 maxHeight: 'min(480px, calc(100dvh - 32px))',
                 overflowY: 'auto', WebkitOverflowScrolling: 'touch',
                 boxShadow: 'none',
@@ -1521,7 +1555,7 @@ export default function App() {
             styleOverrides: {
               paper: {
                 backgroundColor: TIMS.panelDark,
-                border: `1px solid ${TIMS.line}`, borderRadius: 2,
+                border: `1px solid ${TIMS.line}`, borderRadius: 0,
                 maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
               },
             },
@@ -1532,7 +1566,7 @@ export default function App() {
                 minHeight: 48, padding: '8px 12px', fontSize: 16,
                 whiteSpace: 'normal', overflowWrap: 'anywhere',
                 borderBottom: `1px solid ${TIMS.lineDim}`,
-                '&:hover': { backgroundColor: 'rgba(55,230,255,0.14)' },
+                '&:hover': { backgroundColor: TIMS.panelLight },
                 '&.Mui-selected': {
                   backgroundColor: TIMS.selectedBg, color: TIMS.selectedText,
                   '&:hover': { backgroundColor: TIMS.selectedBg },
@@ -1559,7 +1593,7 @@ export default function App() {
           MuiOutlinedInput: {
             styleOverrides: {
               root: {
-                borderRadius: 2, minHeight: 52,
+                borderRadius: 0, minHeight: 52,
                 backgroundColor: '#101818', color: TIMS.cyanPale,
                 '& .MuiOutlinedInput-notchedOutline': { borderColor: TIMS.line },
                 '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff' },
@@ -1598,15 +1632,15 @@ export default function App() {
           MuiCardActionArea: {
             styleOverrides: {
               root: {
-                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0.1 },
-                '&:active': { backgroundColor: 'rgba(55,230,255,0.16)' },
+                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0 },
+                '&:active': { backgroundColor: TIMS.selectedBg },
               },
             },
           },
           MuiAlert: {
             styleOverrides: {
               root: {
-                borderRadius: 2, padding: '10px 12px', alignItems: 'center',
+                borderRadius: 0, padding: '10px 12px', alignItems: 'center',
                 backgroundColor: '#101818', border: `1px solid ${TIMS.line}`,
                 color: TIMS.text,
               },
@@ -1615,24 +1649,6 @@ export default function App() {
               standardError: { borderColor: '#ff8a80', color: '#ffb3ab' },
               standardSuccess: { borderColor: TIMS.green, color: TIMS.green },
               icon: { color: 'inherit' },
-            },
-          },
-          MuiSnackbar: {
-            styleOverrides: {
-              root: {
-                left: 12, right: 12,
-                bottom: 'calc(84px + env(safe-area-inset-bottom))',
-              },
-            },
-          },
-          MuiSnackbarContent: {
-            styleOverrides: {
-              root: {
-                backgroundColor: '#000000', color: TIMS.green,
-                border: `1px solid ${TIMS.green}`, borderRadius: 2,
-                minHeight: 48, padding: '10px 14px', fontSize: 16,
-                boxShadow: 'none',
-              },
             },
           },
           MuiSwitch: {
@@ -1650,11 +1666,11 @@ export default function App() {
                 },
               },
               thumb: {
-                width: 22, height: 22, borderRadius: 2,
+                width: 22, height: 22, borderRadius: 0,
                 backgroundColor: '#c8d6d6', boxShadow: 'none',
               },
               track: {
-                borderRadius: 2, backgroundColor: '#101818',
+                borderRadius: 0, backgroundColor: '#101818',
                 border: `1px solid ${TIMS.line}`, opacity: 1,
               },
             },
@@ -1662,7 +1678,7 @@ export default function App() {
           MuiCheckbox: {
             styleOverrides: {
               root: {
-                width: 48, height: 48, borderRadius: 2, color: TIMS.cyanPale,
+                width: 48, height: 48, borderRadius: 0, color: TIMS.cyanPale,
                 '&.Mui-checked': { color: TIMS.green },
               },
             },
@@ -1674,7 +1690,7 @@ export default function App() {
             styleOverrides: {
               tooltip: {
                 backgroundColor: '#000000', color: TIMS.cyanPale,
-                border: `1px solid ${TIMS.line}`, borderRadius: 2,
+                border: `1px solid ${TIMS.line}`, borderRadius: 0,
                 fontSize: 12, padding: '4px 8px',
               },
             },
@@ -1762,7 +1778,7 @@ export default function App() {
     const renamed = usersState.users.find((u) => (u.previousNames ?? []).includes(user));
     if (renamed) {
       setSelection({ mode, user: renamed.name, eventId });
-      setSnackbar(`ユーザー名が「${renamed.name}」に変更されました`);
+      setNotice(`ユーザー名が「${renamed.name}」に変更されました`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, user, eventId, usersState.loaded, JSON.stringify(usersState.users)]);
@@ -1791,7 +1807,7 @@ export default function App() {
     const remaining = remainingStock(item, agg);
     const current = cart[item.id] ?? 0;
     if (remaining !== null && current >= remaining) {
-      setSnackbar('在庫が足りません');
+      setNotice('在庫が足りません');
       return;
     }
     setCart({ ...cart, [item.id]: current + 1 });
@@ -1815,7 +1831,7 @@ export default function App() {
       updatedBy: user ?? name,
     };
     writeUser(mode, info);
-    setSnackbar(`ユーザー「${name}」を追加しました`);
+    setNotice(`ユーザー「${name}」を追加しました`);
     if (selectAfter) {
       setSelection({ mode, user: name, eventId: selection.eventId });
       setSetupStep(currentEvent ? null : 'event');
@@ -1829,7 +1845,7 @@ export default function App() {
     if (user === target.name) {
       setSelection({ mode, user: newName, eventId });
     }
-    setSnackbar(
+    setNotice(
       `「${target.name}」を「${newName}」に変更しました（関連記録${rewritten}件を更新）`,
     );
   };
@@ -1848,10 +1864,10 @@ export default function App() {
       }
     }
     setSelection({ mode, user, eventId: ev.id });
-    setEventDialogOpen(false);
+    setEventScreenOpen(false);
     setSetupStep(null);
     setCart({});
-    setSnackbar(`イベント「${name}」を作成しました`);
+    setNotice(`イベント「${name}」を作成しました`);
   };
 
   const downloadCsv = () => {
@@ -1888,8 +1904,6 @@ export default function App() {
           <Typography variant="h6" gutterBottom sx={{ color: TIMS.green }}>動作モードを選択</Typography>
           <Grid container spacing={2}>
             {(Object.keys(MODES) as ModeId[]).map((m) => {
-              const ModeIcon = MODE_ICONS[m];
-              const mScheme = MODE_SCHEMES[m].scheme;
               const selected = m === mode;
               return (
                 <Grid key={m} size={{ xs: 12, sm: 4 }}>
@@ -1897,11 +1911,11 @@ export default function App() {
                     variant="outlined"
                     sx={{
                       height: '100%',
-                      borderRadius: '3px',
-                      borderColor: selected ? mScheme.primary : scheme.outlineVariant,
+                      borderRadius: 0,
+                      borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
                       borderWidth: selected ? 2 : 1,
                       backgroundColor: selected
-                        ? mScheme.primaryContainer
+                        ? TIMS.panelDark
                         : scheme.surfaceContainerLow,
                     }}
                   >
@@ -1917,51 +1931,19 @@ export default function App() {
                         }
                       }}
                     >
-                      <CardContent sx={{ p: 3 }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                          <Box
-                            sx={{
-                              width: 56,
-                              height: 56,
-                              borderRadius: '3px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: selected
-                                ? mScheme.primary
-                                : mScheme.primaryContainer,
-                              color: selected
-                                ? mScheme.onPrimary
-                                : mScheme.onPrimaryContainer,
-                            }}
-                          >
-                            <ModeIcon />
-                          </Box>
-                          {selected ? (
-                            <CheckCircleIcon sx={{ color: mScheme.primary }} />
-                          ) : (
-                            <ChevronRightIcon sx={{ color: scheme.onSurfaceVariant }} />
-                          )}
-                        </Stack>
+                      <CardContent sx={{ p: 2 }}>
                         <Typography
-                          sx={{
-                            mt: 2,
-                            fontSize: 32,
-                            lineHeight: '28px',
-                            fontWeight: 700,
-                            overflowWrap: 'anywhere',
-                          }}
+                          sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
+                            color: selected ? TIMS.cyan : TIMS.text }}
                         >
                           {MODES[m].label}
                         </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                          {MODE_SCHEMES[m].description}
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {MODE_DESCRIPTIONS[m]}
                         </Typography>
-                        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
-                          {usersByMode[m].users.map((u) => (
-                            <Chip key={u.id} size="small" label={u.name} />
-                          ))}
-                        </Stack>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                          {usersByMode[m].users.map((u) => u.name).join(' / ')}
+                        </Typography>
                       </CardContent>
                     </CardActionArea>
                   </Card>
@@ -1989,11 +1971,11 @@ export default function App() {
                     sx={{
                       position: 'relative',
                       height: '100%',
-                      borderRadius: '3px',
-                      borderColor: selected ? scheme.primary : scheme.outlineVariant,
+                      borderRadius: 0,
+                      borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
                       borderWidth: selected ? 2 : 1,
                       backgroundColor: selected
-                        ? scheme.primaryContainer
+                        ? TIMS.panelDark
                         : scheme.surfaceContainerLow,
                     }}
                   >
@@ -2004,36 +1986,10 @@ export default function App() {
                         setSetupStep(currentEvent ? null : 'event');
                       }}
                     >
-                      <CardContent sx={{ p: 3, textAlign: 'center' }}>
-                        <Box
-                          sx={{
-                            width: 56,
-                            height: 56,
-                            mx: 'auto',
-                            borderRadius: '3px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: selected
-                              ? scheme.primary
-                              : scheme.secondaryContainer,
-                            color: selected
-                              ? scheme.onPrimary
-                              : scheme.onSecondaryContainer,
-                            fontSize: 32,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {u.name.slice(0, 1)}
-                        </Box>
+                      <CardContent sx={{ p: 2, textAlign: 'center' }}>
                         <Typography
-                          sx={{
-                            mt: 1.5,
-                            fontSize: 16,
-                            lineHeight: '24px',
-                            fontWeight: 700,
-                            overflowWrap: 'anywhere',
-                          }}
+                          sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
+                            color: selected ? TIMS.cyan : TIMS.text }}
                         >
                           {u.name}
                         </Typography>
@@ -2043,7 +1999,7 @@ export default function App() {
                       <IconButton
                         size="small"
                         aria-label={`${u.name} の名前を変更`}
-                        onClick={() => setUserNameDialog({ target: u, selectAfter: false })}
+                        onClick={() => setUserNameScreen({ target: u, selectAfter: false })}
                         sx={{ position: 'absolute', top: 4, right: 4 }}
                       >
                         <EditIcon fontSize="small" />
@@ -2065,28 +2021,11 @@ export default function App() {
               >
                 <CardActionArea
                   sx={{ height: '100%' }}
-                  onClick={() => setUserNameDialog({ target: null, selectAfter: true })}
+                  onClick={() => setUserNameScreen({ target: null, selectAfter: true })}
                 >
-                  <CardContent sx={{ p: 3, textAlign: 'center' }}>
-                    <Box
-                      sx={{
-                        width: 56,
-                        height: 56,
-                        mx: 'auto',
-                        borderRadius: '3px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        border: `1px solid ${scheme.outline}`,
-                        color: scheme.primary,
-                      }}
-                    >
-                      <PersonAddIcon />
-                    </Box>
-                    <Typography
-                      sx={{ mt: 1.5, fontSize: 16, lineHeight: '24px', fontWeight: 500, color: scheme.primary }}
-                    >
-                      ユーザー追加
+                  <CardContent sx={{ p: 2, textAlign: 'center' }}>
+                    <Typography sx={{ fontSize: 16, lineHeight: 1.5, color: TIMS.cyan }}>
+                      ＋ ユーザー追加
                     </Typography>
                   </CardContent>
                 </CardActionArea>
@@ -2130,11 +2069,11 @@ export default function App() {
                       key={ev.id}
                       variant="outlined"
                       sx={{
-                        borderRadius: '3px',
-                        borderColor: selected ? scheme.primary : scheme.outlineVariant,
+                        borderRadius: 0,
+                        borderColor: selected ? TIMS.cyan : scheme.outlineVariant,
                         borderWidth: selected ? 2 : 1,
                         backgroundColor: selected
-                          ? scheme.primaryContainer
+                          ? TIMS.panelDark
                           : scheme.surfaceContainerLow,
                       }}
                     >
@@ -2146,47 +2085,15 @@ export default function App() {
                         }}
                       >
                         <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-                          <Stack direction="row" alignItems="center" spacing={2}>
-                            <Box
-                              sx={{
-                                width: 48,
-                                height: 48,
-                                flexShrink: 0,
-                                borderRadius: '3px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                backgroundColor: selected
-                                  ? scheme.primary
-                                  : scheme.secondaryContainer,
-                                color: selected
-                                  ? scheme.onPrimary
-                                  : scheme.onSecondaryContainer,
-                              }}
-                            >
-                              <EventIcon />
-                            </Box>
-                            <Box sx={{ flex: 1, minWidth: 0 }}>
-                              <Typography
-                                sx={{
-                                  fontSize: 16,
-                                  lineHeight: '24px',
-                                  fontWeight: 700,
-                                  overflowWrap: 'anywhere',
-                                }}
-                              >
-                                {ev.name}
-                              </Typography>
-                              <Typography variant="body2" color="text.secondary">
-                                {ev.date} / 作成: {ev.createdBy}
-                              </Typography>
-                            </Box>
-                            {selected ? (
-                              <CheckCircleIcon sx={{ color: scheme.primary }} />
-                            ) : (
-                              <ChevronRightIcon sx={{ color: scheme.onSurfaceVariant }} />
-                            )}
-                          </Stack>
+                          <Typography
+                            sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
+                              color: selected ? TIMS.cyan : TIMS.text }}
+                          >
+                            {ev.name}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {ev.date} / 作成: {ev.createdBy}
+                          </Typography>
                         </CardContent>
                       </CardActionArea>
                     </Card>
@@ -2201,14 +2108,8 @@ export default function App() {
                 size="large"
                 fullWidth
                 startIcon={<AddIcon />}
-                onClick={() => setEventDialogOpen(true)}
-                sx={{
-                  mt: 3,
-                  borderRadius: '3px',
-                  backgroundColor: scheme.primaryContainer,
-                  color: scheme.onPrimaryContainer,
-                  '&:hover': { backgroundColor: scheme.primaryContainer },
-                }}
+                onClick={() => setEventScreenOpen(true)}
+                sx={{ mt: 3 }}
               >
                 新しいイベントを作成
               </Button>
@@ -2314,17 +2215,17 @@ export default function App() {
         justifyContent: 'center',
         gap: '1px',
         px: 0.5,
-        borderRadius: '3px',
+        borderRadius: 0,
         border: `1px solid ${opts.active ? '#ffffff' : TIMS.blueBorder}`,
         color: opts.disabled ? '#8a9a9a' : opts.active ? TIMS.selectedText : '#ffffff',
-        background: opts.disabled
+        backgroundColor: opts.disabled
           ? '#3a4545'
           : opts.active
             ? TIMS.selectedBg
-            : `linear-gradient(180deg, ${TIMS.blueTop} 0%, #1d5c8f 55%, ${TIMS.blueBottom} 100%)`,
+            : TIMS.blue,
         '&:active': opts.disabled
           ? {}
-          : { background: TIMS.selectedBg, color: TIMS.selectedText, transform: 'translateY(1px)' },
+          : { backgroundColor: TIMS.selectedBg, color: TIMS.selectedText },
       }}
     >
       <Typography sx={{ fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
@@ -2390,45 +2291,20 @@ export default function App() {
           display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap',
         }}
       >
-          <Typography sx={{ mr: 0.5, fontSize: 18, color: TIMS.green }}>
-            {SCREEN_TITLES[tab]}
-          </Typography>
-          <Chip
-            label={mode ? MODES[mode].label : ''}
-            onClick={() => setSetupStep('mode')}
-            color="primary"
-            size="small"
-            sx={{
-              height: 'auto',
-              maxWidth: { xs: '72vw', sm: 'none' },
-              '& .MuiChip-label': {
-                whiteSpace: 'normal',
-                overflowWrap: 'anywhere',
-                py: 0.5,
-                lineHeight: 1.3,
-              },
-            }}
-          />
-          <Chip label={user ?? ''} onClick={() => setSetupStep('user')} size="small" />
-          <Chip
-            label={currentEvent ? `${currentEvent.name} ${currentEvent.date}` : ''}
-            onClick={() => setSetupStep('event')}
-            size="small"
-          />
+          <Button size="small" onClick={() => setSetupStep('mode')}
+            sx={{ textAlign: 'left', overflowWrap: 'anywhere' }}>
+            {mode ? MODES[mode].label : ''}
+          </Button>
+          <Button size="small" onClick={() => setSetupStep('user')}>{user ?? ''}</Button>
+          <Button size="small" onClick={() => setSetupStep('event')}>
+            {currentEvent ? `${currentEvent.name} ${currentEvent.date}` : ''}
+          </Button>
           <Tooltip title="ユーザー管理（追加・名前変更）">
             <IconButton color="inherit" onClick={() => setUserManageOpen(true)}>
               <ManageAccountsIcon />
             </IconButton>
           </Tooltip>
           <Box sx={{ flex: 1 }} />
-          <Tooltip title={online ? (pending > 0 ? `未送信 ${pending}件` : '同期済み') : 'オフライン（端末に保存中）'}>
-            <Chip
-              size="small"
-              icon={online && pending === 0 ? <CloudDoneIcon /> : <CloudOffIcon />}
-              label={isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '同期済み' : 'オフライン'}
-              color={online && pending === 0 ? 'primary' : 'error'}
-            />
-          </Tooltip>
           <Tooltip title={wakeLock ? '画面消灯防止 ON' : '画面消灯防止 OFF'}>
             <IconButton color="inherit" onClick={() => setWakeLock(!wakeLock)}>
               <ScreenLockPortraitIcon color={wakeLock ? 'primary' : 'inherit'} />
@@ -2446,7 +2322,7 @@ export default function App() {
           <Alert
             severity="warning"
             sx={{ mb: 2 }}
-            action={<Button size="small" onClick={() => { resetDemo(); setCart({}); setSnackbar('デモデータを初期化しました'); }}>初期化</Button>}
+            action={<Button size="small" onClick={() => { resetDemo(); setCart({}); setNotice('デモデータを初期化しました'); }}>初期化</Button>}
           >
             デモモードです。本番DBには接続せず、この端末内だけで動作します。
           </Alert>
@@ -2457,43 +2333,6 @@ export default function App() {
 
         {tab === 'register' && (
           <>
-          {/* 編成表示風ストリップ（運転情報画面 D01AB のドア・編成表示） */}
-          <Box
-            aria-hidden
-            sx={{
-              mb: 1.5, px: 1.5, py: 1,
-              backgroundColor: '#000000',
-              border: `1px solid ${TIMS.lineDim}`,
-              display: 'flex', alignItems: 'center', gap: 1, overflowX: 'auto',
-            }}
-          >
-            <Typography sx={{ fontSize: 13, color: TIMS.textDim, flexShrink: 0 }}>ドア</Typography>
-            {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((car) => (
-              <Box key={car} sx={{ flexShrink: 0, textAlign: 'center' }}>
-                <Box
-                  sx={{
-                    px: 0.75, fontSize: 12, lineHeight: '18px',
-                    border: `1px solid ${TIMS.line}`, color: '#ffffff',
-                  }}
-                >
-                  閉
-                </Box>
-                <Box
-                  sx={{
-                    mt: '2px', px: 0.75, fontSize: 13, lineHeight: '20px',
-                    backgroundColor: car <= 5 ? TIMS.cyanPale : '#5a6b6b',
-                    color: '#06222e',
-                    clipPath: car === 1 ? 'polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%)' : undefined,
-                  }}
-                >
-                  {car}
-                </Box>
-              </Box>
-            ))}
-            <Typography sx={{ ml: 'auto', fontSize: 13, color: TIMS.green, flexShrink: 0 }}>
-              路線認識：{mode ? MODES[mode].label : ''}
-            </Typography>
-          </Box>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
               {visibleItems.filter((i) => !i.archived).length === 0 ? (
@@ -2513,29 +2352,24 @@ export default function App() {
                           sx={{
                             opacity: soldOut ? 0.5 : 1,
                             height: '100%',
-                            borderRadius: '3px',
-                            borderColor: inCart > 0 ? scheme.primary : scheme.outlineVariant,
+                            borderRadius: 0,
+                            borderColor: inCart > 0 ? TIMS.cyan : scheme.outlineVariant,
                             borderWidth: inCart > 0 ? 2 : 1,
                             backgroundColor: inCart > 0
-                              ? scheme.primaryContainer
+                              ? TIMS.panelDark
                               : scheme.surfaceContainerLow,
                           }}
                         >
                           <CardActionArea onClick={() => addToCart(item)} disabled={soldOut} sx={{ height: '100%' }}>
                             <CardContent>
-                              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                              <Typography variant="subtitle1">
                                 {item.name}
                               </Typography>
-                              <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: scheme.primary }}>{yen(item.price)}</Typography>
-                              <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                                <Chip size="small" label={`受取: ${item.recipient}`} />
-                                <Chip
-                                  size="small"
-                                  color={soldOut ? 'error' : remaining !== null && remaining <= 3 ? 'warning' : 'default'}
-                                  label={remaining === null ? '在庫無制限' : soldOut ? '完売' : `残り${remaining}`}
-                                />
-                                {inCart > 0 && <Chip size="small" color="secondary" label={`カート ${inCart}`} />}
-                              </Stack>
+                              <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.cyan }}>{yen(item.price)}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                受取: {item.recipient} / {remaining === null ? '在庫無制限' : soldOut ? '完売' : `残り${remaining}`}
+                                {inCart > 0 && <span style={{ color: TIMS.yellow }}>　カート {inCart}</span>}
+                              </Typography>
                             </CardContent>
                           </CardActionArea>
                         </Card>
@@ -2564,7 +2398,7 @@ export default function App() {
               </Alert>
             )}
             <Stack direction="row" spacing={1} alignItems="center">
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setItemDialog('new')}>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setItemScreen('new')}>
                 頒布物を登録
               </Button>
               <FormControlLabel
@@ -2583,7 +2417,7 @@ export default function App() {
                     divider
                     secondaryAction={
                       <Stack direction="row">
-                        <IconButton onClick={() => setItemDialog(item)}><EditIcon /></IconButton>
+                        <IconButton onClick={() => setItemScreen(item)}><EditIcon /></IconButton>
                         <IconButton
                           onClick={() => {
                             if (!eventId || !user) return;
@@ -2591,7 +2425,7 @@ export default function App() {
                               ...item, archived: !item.archived,
                               updatedAt: Date.now(), updatedBy: user,
                             }, mode ?? undefined);
-                            setSnackbar(item.archived ? 'アーカイブを解除しました' : 'アーカイブしました');
+                            setNotice(item.archived ? 'アーカイブを解除しました' : 'アーカイブしました');
                           }}
                         >
                           <DeleteIcon />
@@ -2620,7 +2454,7 @@ export default function App() {
               <Grid container spacing={1}>
                 {DENOMINATIONS.map((d) => (
                   <Grid key={d} size={{ xs: 4, sm: 2 }}>
-                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: '3px' }}>
+                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: 0 }}>
                       <Typography variant="caption" color="text.secondary">{d.toLocaleString()}円</Typography>
                       <Typography variant="h6" color={(agg.drawer[String(d)] || 0) < 0 ? 'error' : undefined}>
                         {agg.drawer[String(d)] || 0}枚
@@ -2650,7 +2484,7 @@ export default function App() {
                   <Grid key={u} size={{ xs: 6, md: 3 }}>
                     <Card variant="outlined">
                       <CardContent>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{u}</Typography>
+                        <Typography variant="subtitle1">{u}</Typography>
                         <Typography variant="body2">配分額 <b>{yen(s?.allocation ?? 0)}</b></Typography>
                         <Typography variant="body2" color="text.secondary">
                           準備金 {yen(s?.reserve ?? 0)} / 売上 {yen(s?.sales ?? 0)}
@@ -2710,14 +2544,14 @@ export default function App() {
                     <ListItemText
                       primary={
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                          <Chip size="small" label={ENTRY_LABEL[e.type]} />
+                          <Typography variant="body1">{ENTRY_LABEL[e.type]}</Typography>
                           <Typography
                             variant="body1"
                             sx={{ textDecoration: cancelled ? 'line-through' : undefined }}
                           >
                             {e.type === 'cancel' ? '' : yen(entryAmount(e))}
                           </Typography>
-                          {cancelled && <Chip size="small" color="error" label="取消済み" />}
+                          {cancelled && <Typography variant="body1" sx={{ color: TIMS.red }}>取消済み</Typography>}
                         </Stack>
                       }
                       secondary={`${new Date(e.createdAt).toLocaleString('ja-JP')} / 操作: ${e.actor}${
@@ -2774,16 +2608,12 @@ export default function App() {
 
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="h6" gutterBottom>精算 — レジ金 {yen(agg.drawerTotal)} の配分</Typography>
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-                <Chip label={`レジ残金 ${yen(progress.drawerTotal)}`} />
-                <Chip
-                  label={`未払い配分 ${yen(progress.unpaidTotal)}`}
-                  color={progress.unpaidTotal > 0 ? 'warning' : 'default'}
-                />
+              <Typography variant="body1" sx={{ mb: 2 }}>
+                レジ残金 {yen(progress.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
                 {progress.overpaidTotal > 0 && (
-                  <Chip label={`渡し過ぎ ${yen(progress.overpaidTotal)}`} color="error" />
+                  <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
                 )}
-              </Stack>
+              </Typography>
               {progress.complete ? (
                 <Alert severity="success" sx={{ mb: 2 }}>
                   精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
@@ -2808,7 +2638,7 @@ export default function App() {
                     <Grid key={u} size={{ xs: 12, sm: 6 }}>
                       <Card variant="outlined">
                         <CardContent>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                          <Typography variant="subtitle1">
                             {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
                             {(settlement.deviation[u] ?? 0) !== 0 && (
                               <Typography component="span" variant="body2" color="warning.main">
@@ -2866,7 +2696,7 @@ export default function App() {
                       );
                       return (
                         <Box key={ev.id} sx={{ mb: 1 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          <Typography variant="body2">
                             {ev.name}（{ev.date}）
                           </Typography>
                           {rows.length === 0 ? (
@@ -2911,23 +2741,236 @@ export default function App() {
           startIcon={<ShoppingCartIcon />}
           onClick={() => setCheckoutOpen(true)}
           sx={{
-            // M3 拡張FAB: 高さ56、shape large(16)、primary-container、
-            // ナビゲーションバー(80)+マージン16の上に配置
+            // 下部メニューの上に配置
             position: 'fixed',
             right: 16,
             bottom: 'calc(84px + env(safe-area-inset-bottom))',
             zIndex: 1100,
             height: 56,
-            borderRadius: '3px',
+            borderRadius: 0,
             padding: '16px 20px',
             fontSize: 16,
-            '&:active': { transform: 'translateY(1px)' },
           }}
         >
           会計へ {cartCount}点 / {yen(cartTotal)}
         </Button>
       )}
     </Box>
+  );
+
+  const subScreenOpen = Boolean(
+    checkoutOpen || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
+    settlementPay || itemScreen || eventScreenOpen || cancelTarget ||
+    userNameScreen || userManageOpen,
+  );
+  const renderSubScreen = () => (
+    <>
+  {checkoutOpen && user && eventId && (
+    <CheckoutScreen
+      lines={cartLines}
+      total={cartTotal}
+      drawer={agg.drawer}
+      actor={user}
+      onClose={() => setCheckoutOpen(false)}
+      onConfirm={(sale, adjust) => {
+        writeEntry(eventId, sale);
+        if (adjust) writeEntry(eventId, adjust);
+        setCart({});
+        setCheckoutOpen(false);
+        if (soundOn) confirmBeep();
+        setNotice(`会計を記録しました（${yen(sale.total ?? 0)}）`);
+      }}
+    />
+  )}
+  {reserveOpen && user && eventId && (
+    <ReserveScreen
+      users={dialogUsers}
+      actor={user}
+      onClose={() => setReserveOpen(false)}
+      onConfirm={(e) => {
+        writeEntry(eventId, e);
+        setReserveOpen(false);
+        setNotice('準備金を記録しました');
+      }}
+    />
+  )}
+  {withdrawOpen && user && eventId && (
+    <WithdrawScreen
+      users={dialogUsers}
+      actor={user}
+      drawer={agg.drawer}
+      agg={agg}
+      onClose={() => setWithdrawOpen(false)}
+      onConfirm={(e) => {
+        writeEntry(eventId, e);
+        setWithdrawOpen(false);
+        setNotice('出金を記録しました');
+      }}
+    />
+  )}
+  {adjustOpen && user && eventId && (
+    <AdjustScreen
+      users={dialogUsers}
+      actor={user}
+      drawer={agg.drawer}
+      onClose={() => setAdjustOpen(false)}
+      onConfirm={(e) => {
+        writeEntry(eventId, e);
+        setAdjustOpen(false);
+        setNotice('調整を記録しました');
+      }}
+    />
+  )}
+  {itemScreen && user && eventId && (
+    <ItemScreen
+      users={recipientUsers}
+      actor={user}
+      initial={itemScreen === 'new' ? null : itemScreen}
+      onClose={() => setItemScreen(null)}
+      onSave={(item) => {
+        writeItem(eventId, item, mode ?? undefined);
+        setItemScreen(null);
+        setNotice('頒布物を保存しました');
+      }}
+    />
+  )}
+  {eventScreenOpen && (
+    <EventScreen
+      events={eventsState.events.filter((e) => !e.archived)}
+      sharedCatalog={isYakiri}
+      onClose={() => setEventScreenOpen(false)}
+      onCreate={createEvent}
+    />
+  )}
+  {cancelTarget && user && eventId && (
+    <FullScreen code="C07CA" title="記録取消確認" onClose={() => setCancelTarget(null)}>
+      <ScreenBody>
+        <Typography>
+          {ENTRY_LABEL[cancelTarget.type]} {yen(entryAmount(cancelTarget))}
+          {entryDetail(cancelTarget) ? `（${entryDetail(cancelTarget)}）` : ''}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
+          {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
+            ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
+        </Typography>
+      </ScreenBody>
+      <ScreenActions>
+        <Button onClick={() => setCancelTarget(null)}>やめる</Button>
+        <Button
+          color="error"
+          variant="contained"
+          onClick={() => {
+            const paired = cancelEntry(eventId, cancelTarget, user);
+            setCancelTarget(null);
+            setNotice(paired ? 'ペア両方を取り消しました' : '取り消しました');
+          }}
+        >
+          取り消す
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  )}
+  {userNameScreen && mode && (
+    <UserNameScreen
+      title={userNameScreen.target ? '名前を変更' : 'ユーザーを追加'}
+      initialName={userNameScreen.target?.name ?? ''}
+      existingNames={allSavedNames}
+      excludeName={userNameScreen.target?.name}
+      onClose={() => setUserNameScreen(null)}
+      onSave={(name) =>
+        userNameScreen.target
+          ? renameUser(userNameScreen.target, name)
+          : addUser(name, userNameScreen.selectAfter)
+      }
+    />
+  )}
+  {userManageOpen && mode && (
+    <UserManageScreen
+      users={usersState.users}
+      existingNames={allSavedNames}
+      onClose={() => setUserManageOpen(false)}
+      onAdd={(name) => addUser(name, false)}
+      onRename={(u, name) => renameUser(u, name)}
+    />
+  )}
+  {transferOpen && user && eventId && mode && currentEvent && (
+    <TransferScreen
+      users={transferUsers}
+      actor={user}
+      drawer={agg.drawer}
+      agg={agg}
+      fromMode={mode}
+      counterparts={transferCounterparts}
+      onClose={() => setTransferOpen(false)}
+      onConfirm={(target, counts, toMode, toEvent, note) => {
+        writeTransferPair({
+          fromMode: mode,
+          fromEventId: eventId,
+          fromEventName: currentEvent.name,
+          toMode,
+          toEventId: toEvent.id,
+          toEventName: toEvent.name,
+          target,
+          actor: user,
+          counts,
+          note: note || undefined,
+        });
+        setTransferOpen(false);
+        setNotice(
+          `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
+        );
+      }}
+    />
+  )}
+  {settlementPay?.method === 'withdraw' && user && eventId && (
+    <WithdrawScreen
+      users={dialogUsers}
+      actor={user}
+      drawer={agg.drawer}
+      agg={agg}
+      settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
+      onClose={() => setSettlementPay(null)}
+      onConfirm={(e) => {
+        writeEntry(eventId, e);
+        setSettlementPay(null);
+        setNotice(
+          `${settlementPay.user} への精算支払い ${yen(countsTotal(e.counts))} を記録しました`,
+        );
+      }}
+    />
+  )}
+  {settlementPay?.method === 'transfer' && user && eventId && mode && currentEvent && (
+    <TransferScreen
+      users={transferUsers}
+      actor={user}
+      drawer={agg.drawer}
+      agg={agg}
+      fromMode={mode}
+      counterparts={transferCounterparts}
+      settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
+      onClose={() => setSettlementPay(null)}
+      onConfirm={(target, counts, toMode, toEvent, note) => {
+        writeTransferPair({
+          fromMode: mode,
+          fromEventId: eventId,
+          fromEventName: currentEvent.name,
+          toMode,
+          toEventId: toEvent.id,
+          toEventName: toEvent.name,
+          target,
+          actor: user,
+          counts,
+          note: note || undefined,
+        });
+        setSettlementPay(null);
+        setNotice(
+          `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
+        );
+      }}
+    />
+  )}
+    </>
   );
 
   const screenKey = effectiveStep ?? tab;
@@ -2948,12 +2991,10 @@ export default function App() {
           display: 'flex',
           flexDirection: 'column',
           backgroundColor: TIMS.bg,
-          border: { xs: 'none', sm: `2px solid #2a2a2a` },
-          outline: { xs: 'none', sm: `1px solid ${TIMS.lineDim}` },
           overflow: 'hidden',
         }}
       >
-        {/* 上部ステータスバー（黒地・時刻・速度/距離・初期選択） */}
+        {/* 上部ステータスバー（黒地・モード/ユーザー/イベント・時刻・初期選択） */}
         <Box
           sx={{
             flexShrink: 0,
@@ -2984,14 +3025,6 @@ export default function App() {
             >
               {pad2(now.getHours())}:{pad2(now.getMinutes())}:{pad2(now.getSeconds())}
             </Typography>
-            <Typography
-              sx={{
-                fontFamily: '"DotGothic16","MS Gothic",monospace',
-                fontSize: 16, lineHeight: 1.25, color: TIMS.textDim,
-              }}
-            >
-              0km/h　0.0km
-            </Typography>
           </Box>
           <Box sx={{ textAlign: 'center', flexShrink: 0 }}>
             <Button
@@ -3005,7 +3038,8 @@ export default function App() {
             </Button>
           </Box>
         </Box>
-        {/* 画面タイトル行（画面コード＋緑タイトル＋設定完了風表示） */}
+        {/* 画面タイトル行（画面コード＋緑タイトル＋同期状態）。サブ画面は自前の行を持つ */}
+        {!subScreenOpen && (
         <Box
           sx={{
             flexShrink: 0,
@@ -3014,12 +3048,7 @@ export default function App() {
             borderBottom: `1px solid ${TIMS.lineDim}`,
           }}
         >
-          <Typography
-            sx={{
-              fontFamily: '"DotGothic16","MS Gothic",monospace',
-              fontSize: 16, color: '#ffffff',
-            }}
-          >
+          <Typography sx={{ fontSize: 16, color: '#ffffff' }}>
             {SCREEN_CODES[screenKey]}
           </Typography>
           <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green }}>
@@ -3027,21 +3056,35 @@ export default function App() {
           </Typography>
           <Box sx={{ flex: 1 }} />
           {!effectiveStep && (
-            <Typography
-              sx={{
-                px: 1, py: '2px', fontSize: 16,
-                backgroundColor: TIMS.cyan, color: '#04222e',
-              }}
-            >
-              {isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '設定完了' : 'オフライン'}
+            <Typography sx={{ fontSize: 16, color: online && pending === 0 ? TIMS.cyanPale : TIMS.yellow }}>
+              {isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '同期済み' : 'オフライン'}
             </Typography>
           )}
         </Box>
-        {/* 本文スクロール領域 */}
-        <Box sx={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          {effectiveStep ? renderSetup() : renderMain()}
-        </Box>
-        {renderBottomMenu()}
+        )}
+        {notice !== '' && (
+          <Box
+            sx={{
+              flexShrink: 0, px: 1.5, py: 0.5,
+              backgroundColor: '#000000', borderBottom: `1px solid ${TIMS.green}`,
+              display: 'flex', alignItems: 'center', gap: 1,
+            }}
+          >
+            <Typography sx={{ fontSize: 16, color: TIMS.green, flex: 1 }}>{notice}</Typography>
+            <Button size="small" onClick={() => setNotice('')}>閉じる</Button>
+          </Box>
+        )}
+        {/* 本文領域（サブ画面は全画面遷移） */}
+        {subScreenOpen ? (
+          <Box sx={{ flex: 1, minHeight: 0 }}>{renderSubScreen()}</Box>
+        ) : (
+          <>
+            <Box sx={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+              {effectiveStep ? renderSetup() : renderMain()}
+            </Box>
+            {renderBottomMenu()}
+          </>
+        )}
       </Box>
     </Box>
   );
@@ -3051,219 +3094,6 @@ export default function App() {
       <CssBaseline />
       {renderShell()}
 
-      {checkoutOpen && user && eventId && (
-        <CheckoutDialog
-          lines={cartLines}
-          total={cartTotal}
-          drawer={agg.drawer}
-          actor={user}
-          onClose={() => setCheckoutOpen(false)}
-          onConfirm={(sale, adjust) => {
-            writeEntry(eventId, sale);
-            if (adjust) writeEntry(eventId, adjust);
-            setCart({});
-            setCheckoutOpen(false);
-            if (soundOn) confirmBeep();
-            setSnackbar(`会計を記録しました（${yen(sale.total ?? 0)}）`);
-          }}
-        />
-      )}
-      {reserveOpen && user && eventId && (
-        <ReserveDialog
-          users={dialogUsers}
-          actor={user}
-          onClose={() => setReserveOpen(false)}
-          onConfirm={(e) => {
-            writeEntry(eventId, e);
-            setReserveOpen(false);
-            setSnackbar('準備金を記録しました');
-          }}
-        />
-      )}
-      {withdrawOpen && user && eventId && (
-        <WithdrawDialog
-          users={dialogUsers}
-          actor={user}
-          drawer={agg.drawer}
-          agg={agg}
-          onClose={() => setWithdrawOpen(false)}
-          onConfirm={(e) => {
-            writeEntry(eventId, e);
-            setWithdrawOpen(false);
-            setSnackbar('出金を記録しました');
-          }}
-        />
-      )}
-      {adjustOpen && user && eventId && (
-        <AdjustDialog
-          users={dialogUsers}
-          actor={user}
-          drawer={agg.drawer}
-          onClose={() => setAdjustOpen(false)}
-          onConfirm={(e) => {
-            writeEntry(eventId, e);
-            setAdjustOpen(false);
-            setSnackbar('調整を記録しました');
-          }}
-        />
-      )}
-      {itemDialog && user && eventId && (
-        <ItemDialog
-          users={recipientUsers}
-          actor={user}
-          initial={itemDialog === 'new' ? null : itemDialog}
-          onClose={() => setItemDialog(null)}
-          onSave={(item) => {
-            writeItem(eventId, item, mode ?? undefined);
-            setItemDialog(null);
-            setSnackbar('頒布物を保存しました');
-          }}
-        />
-      )}
-      {eventDialogOpen && (
-        <EventDialog
-          events={eventsState.events.filter((e) => !e.archived)}
-          sharedCatalog={isYakiri}
-          onClose={() => setEventDialogOpen(false)}
-          onCreate={createEvent}
-        />
-      )}
-      {cancelTarget && user && eventId && (
-        <Dialog open onClose={() => setCancelTarget(null)}>
-          <DialogTitle>この記録を取り消しますか？</DialogTitle>
-          <DialogContent>
-            <Typography>
-              {ENTRY_LABEL[cancelTarget.type]} {yen(entryAmount(cancelTarget))}
-              {entryDetail(cancelTarget) ? `（${entryDetail(cancelTarget)}）` : ''}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
-              {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
-                ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
-            </Typography>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setCancelTarget(null)}>やめる</Button>
-            <Button
-              color="error"
-              variant="contained"
-              onClick={() => {
-                const paired = cancelEntry(eventId, cancelTarget, user);
-                setCancelTarget(null);
-                setSnackbar(paired ? 'ペア両方を取り消しました' : '取り消しました');
-              }}
-            >
-              取り消す
-            </Button>
-          </DialogActions>
-        </Dialog>
-      )}
-      {userNameDialog && mode && (
-        <UserNameDialog
-          title={userNameDialog.target ? '名前を変更' : 'ユーザーを追加'}
-          initialName={userNameDialog.target?.name ?? ''}
-          existingNames={allSavedNames}
-          excludeName={userNameDialog.target?.name}
-          onClose={() => setUserNameDialog(null)}
-          onSave={(name) =>
-            userNameDialog.target
-              ? renameUser(userNameDialog.target, name)
-              : addUser(name, userNameDialog.selectAfter)
-          }
-        />
-      )}
-      {userManageOpen && mode && (
-        <UserManageDialog
-          users={usersState.users}
-          existingNames={allSavedNames}
-          onClose={() => setUserManageOpen(false)}
-          onAdd={(name) => addUser(name, false)}
-          onRename={(u, name) => renameUser(u, name)}
-        />
-      )}
-      {transferOpen && user && eventId && mode && currentEvent && (
-        <TransferDialog
-          users={transferUsers}
-          actor={user}
-          drawer={agg.drawer}
-          agg={agg}
-          fromMode={mode}
-          counterparts={transferCounterparts}
-          onClose={() => setTransferOpen(false)}
-          onConfirm={(target, counts, toMode, toEvent, note) => {
-            writeTransferPair({
-              fromMode: mode,
-              fromEventId: eventId,
-              fromEventName: currentEvent.name,
-              toMode,
-              toEventId: toEvent.id,
-              toEventName: toEvent.name,
-              target,
-              actor: user,
-              counts,
-              note: note || undefined,
-            });
-            setTransferOpen(false);
-            setSnackbar(
-              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
-            );
-          }}
-        />
-      )}
-      {settlementPay?.method === 'withdraw' && user && eventId && (
-        <WithdrawDialog
-          users={dialogUsers}
-          actor={user}
-          drawer={agg.drawer}
-          agg={agg}
-          settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
-          onClose={() => setSettlementPay(null)}
-          onConfirm={(e) => {
-            writeEntry(eventId, e);
-            setSettlementPay(null);
-            setSnackbar(
-              `${settlementPay.user} への精算支払い ${yen(countsTotal(e.counts))} を記録しました`,
-            );
-          }}
-        />
-      )}
-      {settlementPay?.method === 'transfer' && user && eventId && mode && currentEvent && (
-        <TransferDialog
-          users={transferUsers}
-          actor={user}
-          drawer={agg.drawer}
-          agg={agg}
-          fromMode={mode}
-          counterparts={transferCounterparts}
-          settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
-          onClose={() => setSettlementPay(null)}
-          onConfirm={(target, counts, toMode, toEvent, note) => {
-            writeTransferPair({
-              fromMode: mode,
-              fromEventId: eventId,
-              fromEventName: currentEvent.name,
-              toMode,
-              toEventId: toEvent.id,
-              toEventName: toEvent.name,
-              target,
-              actor: user,
-              counts,
-              note: note || undefined,
-            });
-            setSettlementPay(null);
-            setSnackbar(
-              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[toMode].label}「${toEvent.name}」へ受け渡しました`,
-            );
-          }}
-        />
-      )}
-      <Snackbar
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        open={snackbar !== ''}
-        autoHideDuration={3000}
-        onClose={() => setSnackbar('')}
-        message={snackbar}
-      />
     </ThemeProvider>
   );
 }
