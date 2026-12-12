@@ -70,18 +70,26 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
   ローカルキャッシュでオフライン起動も可能
 - 全書き込みに操作ユーザー（actor）を記録。準備金／出金／調整は対象ユーザー（target）も記録
 - スマホ縦持ち主＋タブレット幅対応（タブレットではカートをサイド表示、スマホでは下部固定バー）
-- PWA（manifest + Service Worker、相対パスでサブパス配信対応）、Wake Lock、ダークモード（OS設定＋手動切替を保存）
+- PWA（manifest + Service Worker、相対パスでサブパス配信対応）、Wake Lock、操作ビープ音（ミュート切替を保存）
 - 認証・共通パスコードなし（確定仕様）
 
 ## 技術構成
 
 - Vite + React + TypeScript + MUI (Material UI)
-  - デザインは Material 3 (Expressive) 公式仕様準拠をテーマ＋カスタムスタイルで近似:
-    モード別 seed カラーからのカラーロール（ライト/ダーク）、シェイプスケール
-    （4/8/12/16/28/full）、タイプスケール、コンポーネント寸法・状態レイヤー、
-    スマホのナビゲーションバー（高さ80、インジケーター64x32）と
-    タブレットのナビゲーションレール（幅80）、拡張FAB、スナックバー。
-    ダイアログ・メニューは画面高を超えたら内部スクロール（100dvh・セーフエリア対応）
+  - デザインは E233系 TIMS モニタ画面の再現スタイル（MUI は土台のみ）:
+    黒ベゼル＋黒いステータスバー（時刻・0km/h・画面コード・初期選択）、
+    スレートグレー地（#475555）、緑タイトル、シアン強調、下部の青い
+    メニューボタン列。画面コードは C00AA/D13AA/D00AA/D01AB/C07AA/C08AA/
+    S00AB/D01AA を各画面に割り当て。ボタンは実車タッチボタン再現
+    （青地・白文字・細枠・矩形、押下で反転、選択中はシアン地に黒文字）。
+    フォントは "MS Gothic","ＭＳ ゴシック" 先頭で、無い環境向けに
+    DotGothic16（SIL OFL 1.1、サブセット化して public/fonts/ に自前
+    ホスティング、約191KB）を次点に置く。文字サイズは16pxの整数倍が基本。
+    ダイアログ・メニューは画面高を超えたら内部スクロール
+    （100dvh・セーフエリア対応）。参考資料（素材流用なし）:
+    ユーザー提供 TIMS_merge.exe、実車 TIMS 写真（鉄道コム）、
+    iketamachannel.web.fc2.com の TIMS 設定画面、vsvw.github.io
+    「例のフォント」変換ツール
 - Firebase JS SDK / Realtime Database（プロジェクト `register-1109b`、config は `src/lib/store.ts`）
 - `vite.config.ts` の `base: './'` によりサブパス配信（`/Comiket-Register/`）に対応。
   このリポジトリに CNAME は不要（ユーザーサイト側でカスタムドメイン設定済み）

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  AppBar,
   Box,
   Button,
   ButtonBase,
@@ -11,7 +10,6 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
-  Container,
   CssBaseline,
   Dialog,
   DialogActions,
@@ -34,7 +32,6 @@ import {
   Switch,
   TextField,
   ThemeProvider,
-  Toolbar,
   Tooltip,
   Typography,
   createTheme,
@@ -42,8 +39,8 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
-import DarkModeIcon from '@mui/icons-material/DarkMode';
-import LightModeIcon from '@mui/icons-material/LightMode';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
+import VolumeOffIcon from '@mui/icons-material/VolumeOff';
 import ScreenLockPortraitIcon from '@mui/icons-material/ScreenLockPortrait';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -107,24 +104,38 @@ import {
 import { collectUserNames, unionNames, validateUserName } from './lib/users';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
-const DARK_KEY = 'comiket-register-dark-v1';
+const SOUND_KEY = 'comiket-register-sound-v1';
 
-// ---- Material 3 (Expressive) デザインシステム ----
-// MUI は M3 / M3 Expressive を完全実装していないため、テーマ＋カスタムスタイルで
-// 公式仕様のカラーロール・シェイプ/タイプスケール・コンポーネント寸法・
-// モーション（emphasized イージング／Expressive スプリング近似）に沿わせる。
-// Liquid Glass / Fluent 風の半透明・blur 等、M3 仕様に無い要素は使わない。
-//
-// カラー: モードごとの seed カラーから M3 のトーン割り当て
-// （light: primary=tone40 / onPrimary=tone100 / primaryContainer=tone90 /
-//   onPrimaryContainer=tone10、dark: primary=tone80 / onPrimary=tone20 /
-//   primaryContainer=tone30 / onPrimaryContainer=tone90 等）で各ロールを構成。
-// 値は HCT 生成ライブラリではなく手作業でトーン近似したもの。
-const EASING_EMPHASIZED = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASING_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
-// Expressive の spatial spring（形状モーフ・選択インジケーター）の CSS 近似
-const EASING_SPRING = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
+// ---- E233系 TIMS モニタ再現デザイン ----
+// 実車写真（運転情報画面 D01AB）と行先表示器シミュレーターの TIMS 設定画面を
+// 参考に、レイアウト・配色のみを自前実装で再現する（素材・コードの流用なし）。
+// 黒い上部ステータスバー／スレートグレー地 (#475555)／緑の画面タイトル／
+// シアンの列車番号・強調／黄の警告／青いメニューボタン列が基本構成。
+const TIMS = {
+  bezel: '#050505',
+  header: '#000000',
+  bg: '#475555',          // 画面地（スレートグレー）
+  panel: '#3d4a4a',       // パネル面
+  panelDark: '#2e3a3a',   // 暗いパネル（編成表示・入力欄の地）
+  panelLight: '#556666',
+  line: '#9db3b3',        // 罫線
+  lineDim: '#6b7f7f',
+  text: '#ffffff',
+  textDim: '#c8d6d6',
+  green: '#2bff62',       // 画面タイトル・正常表示
+  cyan: '#37e6ff',        // 列車番号・強調
+  cyanPale: '#aae2ff',
+  yellow: '#fffb3c',      // 警告・選択中
+  red: '#ff5252',
+  blueTop: '#2f7fc4',     // メニューボタン（グラデーション）
+  blueBottom: '#123f68',
+  blueBorder: '#a8dcff',
+  selectedBg: '#aef3ff',  // 選択中ボタン反転
+  selectedText: '#06222e',
+} as const;
 
+// 既存コンポーネントが参照する scheme フィールドを TIMS 配色で満たす。
+// モードごとにアクセント（primary）だけ差し替える。
 interface ColorScheme {
   primary: string; onPrimary: string; primaryContainer: string; onPrimaryContainer: string;
   secondary: string; onSecondary: string; secondaryContainer: string; onSecondaryContainer: string;
@@ -137,88 +148,38 @@ interface ColorScheme {
   inverseSurface: string; inverseOnSurface: string; inversePrimary: string;
 }
 
-const ERROR_LIGHT = {
-  error: '#ba1a1a', onError: '#ffffff', errorContainer: '#ffdad6', onErrorContainer: '#93000a',
-};
-const ERROR_DARK = {
-  error: '#ffb4ab', onError: '#690005', errorContainer: '#93000a', onErrorContainer: '#ffdad6',
-};
+function timsScheme(accent: string, accentDark: string): ColorScheme {
+  return {
+    primary: accent, onPrimary: '#04140c',
+    primaryContainer: accentDark, onPrimaryContainer: '#ffffff',
+    secondary: TIMS.cyan, onSecondary: '#04222e',
+    secondaryContainer: '#14506e', onSecondaryContainer: '#dff6ff',
+    tertiary: TIMS.yellow, onTertiary: '#2e2a00',
+    tertiaryContainer: '#5c5600', onTertiaryContainer: '#fffed0',
+    error: '#ff8a80', onError: '#2e0000',
+    errorContainer: '#6e1414', onErrorContainer: '#ffe3e0',
+    surface: TIMS.bg, onSurface: TIMS.text,
+    surfaceVariant: TIMS.panel, onSurfaceVariant: TIMS.textDim,
+    outline: TIMS.line, outlineVariant: TIMS.lineDim,
+    surfaceContainerLowest: '#101818', surfaceContainerLow: TIMS.panel,
+    surfaceContainer: TIMS.panel, surfaceContainerHigh: '#465757',
+    surfaceContainerHighest: TIMS.panelLight,
+    inverseSurface: '#000000', inverseOnSurface: '#ffffff', inversePrimary: accent,
+  };
+}
 
-const MODE_SCHEMES: Record<ModeId, { description: string; light: ColorScheme; dark: ColorScheme }> = {
+const MODE_SCHEMES: Record<ModeId, { description: string; scheme: ColorScheme }> = {
   maku: {
     description: 'LED・方向幕まわりのレジ。頒布物はイベントごとに管理します。',
-    light: {
-      ...ERROR_LIGHT,
-      primary: '#006a60', onPrimary: '#ffffff', primaryContainer: '#9ff2e0', onPrimaryContainer: '#00201b',
-      secondary: '#4a635e', onSecondary: '#ffffff', secondaryContainer: '#cde8e1', onSecondaryContainer: '#05201b',
-      tertiary: '#456179', onTertiary: '#ffffff', tertiaryContainer: '#cbe6ff', onTertiaryContainer: '#001e30',
-      surface: '#f4fbf8', onSurface: '#161d1b', surfaceVariant: '#dae5e0', onSurfaceVariant: '#3f4946',
-      outline: '#6f7976', outlineVariant: '#bec9c4',
-      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#eef5f1', surfaceContainer: '#e8f0ec',
-      surfaceContainerHigh: '#e2eae6', surfaceContainerHighest: '#dde5e0',
-      inverseSurface: '#2b3230', inverseOnSurface: '#ecf2ef', inversePrimary: '#53dbc7',
-    },
-    dark: {
-      ...ERROR_DARK,
-      primary: '#53dbc7', onPrimary: '#00382f', primaryContainer: '#005047', onPrimaryContainer: '#9ff2e0',
-      secondary: '#b1ccc5', onSecondary: '#1c3530', secondaryContainer: '#334b46', onSecondaryContainer: '#cde8e1',
-      tertiary: '#adcbe3', onTertiary: '#143347', tertiaryContainer: '#2c4a63', onTertiaryContainer: '#cbe6ff',
-      surface: '#0e1513', onSurface: '#dde5e0', surfaceVariant: '#3f4946', onSurfaceVariant: '#bec9c4',
-      outline: '#89938f', outlineVariant: '#3f4946',
-      surfaceContainerLowest: '#090f0d', surfaceContainerLow: '#161d1b', surfaceContainer: '#1a211f',
-      surfaceContainerHigh: '#252b29', surfaceContainerHighest: '#303634',
-      inverseSurface: '#dde5e0', inverseOnSurface: '#2b3230', inversePrimary: '#006a60',
-    },
+    scheme: timsScheme('#2bff62', '#0d5c2e'),
   },
   yakiri: {
     description: '統括部のレジ。頒布物一覧は関西支部と共通、台帳は支部ごとに分離します。',
-    light: {
-      ...ERROR_LIGHT,
-      primary: '#4355b9', onPrimary: '#ffffff', primaryContainer: '#dee0ff', onPrimaryContainer: '#00105c',
-      secondary: '#595d72', onSecondary: '#ffffff', secondaryContainer: '#dfe1f9', onSecondaryContainer: '#171b2c',
-      tertiary: '#74546f', onTertiary: '#ffffff', tertiaryContainer: '#ffd7f3', onTertiaryContainer: '#2b1229',
-      surface: '#fbf8ff', onSurface: '#1b1b21', surfaceVariant: '#e3e1ec', onSurfaceVariant: '#46464f',
-      outline: '#767680', outlineVariant: '#c7c5d0',
-      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#f5f2fa', surfaceContainer: '#efedf4',
-      surfaceContainerHigh: '#e9e7ef', surfaceContainerHighest: '#e3e1e9',
-      inverseSurface: '#303036', inverseOnSurface: '#f2eff7', inversePrimary: '#b8c4ff',
-    },
-    dark: {
-      ...ERROR_DARK,
-      primary: '#b8c4ff', onPrimary: '#0a2472', primaryContainer: '#2a3da8', onPrimaryContainer: '#dee0ff',
-      secondary: '#c3c5dd', onSecondary: '#2d3042', secondaryContainer: '#434659', onSecondaryContainer: '#dfe1f9',
-      tertiary: '#e3badb', onTertiary: '#43263f', tertiaryContainer: '#5b3d57', onTertiaryContainer: '#ffd7f3',
-      surface: '#131318', onSurface: '#e4e1e9', surfaceVariant: '#46464f', onSurfaceVariant: '#c7c5d0',
-      outline: '#90909a', outlineVariant: '#46464f',
-      surfaceContainerLowest: '#0e0e13', surfaceContainerLow: '#1b1b21', surfaceContainer: '#1f1f25',
-      surfaceContainerHigh: '#2a292f', surfaceContainerHighest: '#35343a',
-      inverseSurface: '#e4e1e9', inverseOnSurface: '#303036', inversePrimary: '#4355b9',
-    },
+    scheme: timsScheme('#37e6ff', '#14506e'),
   },
   'yakiri-kansai': {
     description: '関西支部のレジ。頒布物一覧は統括部と共通、台帳は支部ごとに分離します。',
-    light: {
-      ...ERROR_LIGHT,
-      primary: '#9c4400', onPrimary: '#ffffff', primaryContainer: '#ffdbc9', onPrimaryContainer: '#341100',
-      secondary: '#77574a', onSecondary: '#ffffff', secondaryContainer: '#ffdbcf', onSecondaryContainer: '#2c160d',
-      tertiary: '#7a5901', onTertiary: '#ffffff', tertiaryContainer: '#ffdea6', onTertiaryContainer: '#271900',
-      surface: '#fff8f5', onSurface: '#201a17', surfaceVariant: '#f2dfd8', onSurfaceVariant: '#53433d',
-      outline: '#85736c', outlineVariant: '#d8c2b9',
-      surfaceContainerLowest: '#ffffff', surfaceContainerLow: '#fef1eb', surfaceContainer: '#f8ebe5',
-      surfaceContainerHigh: '#f2e5df', surfaceContainerHighest: '#ece0da',
-      inverseSurface: '#362f2b', inverseOnSurface: '#fbeee8', inversePrimary: '#ffb68f',
-    },
-    dark: {
-      ...ERROR_DARK,
-      primary: '#ffb68f', onPrimary: '#562000', primaryContainer: '#7c2e00', onPrimaryContainer: '#ffdbc9',
-      secondary: '#e7bdb0', onSecondary: '#442a21', secondaryContainer: '#5d4037', onSecondaryContainer: '#ffdbcf',
-      tertiary: '#e9c16d', onTertiary: '#412d00', tertiaryContainer: '#5c4300', onTertiaryContainer: '#ffdea6',
-      surface: '#171210', onSurface: '#ece0da', surfaceVariant: '#53433d', onSurfaceVariant: '#d8c2b9',
-      outline: '#a08c84', outlineVariant: '#53433d',
-      surfaceContainerLowest: '#120d0b', surfaceContainerLow: '#201a17', surfaceContainer: '#251e1b',
-      surfaceContainerHigh: '#2f2723', surfaceContainerHighest: '#3a322e',
-      inverseSurface: '#ece0da', inverseOnSurface: '#362f2b', inversePrimary: '#9c4400',
-    },
+    scheme: timsScheme('#ffb300', '#6e4a00'),
   },
 };
 const MODE_ICONS: Record<ModeId, typeof LightbulbIcon> = {
@@ -226,6 +187,61 @@ const MODE_ICONS: Record<ModeId, typeof LightbulbIcon> = {
   yakiri: GroupsIcon,
   'yakiri-kansai': StorefrontIcon,
 };
+
+// 画面コード（実車 TIMS の画面ID体系に寄せて割り当て）
+const SCREEN_CODES = {
+  mode: 'C00AA',     // 初期選択
+  user: 'D13AA',     // 駅名選択風（ユーザー選択）
+  event: 'D00AA',    // 行路選択風（イベント選択）
+  register: 'D01AB', // 運転情報画面（レジ）
+  items: 'C07AA',    // 案内設定風（頒布物設定）
+  cash: 'C08AA',     // 車両状態風（レジ金状態）
+  history: 'S00AB',  // 記録表示（履歴）
+  summary: 'D01AA',  // 精算画面（集計・精算）
+} as const;
+const SCREEN_TITLES = {
+  mode: '初期選択',
+  user: '乗務員選択',
+  event: '行路選択',
+  register: '運転情報',
+  items: '案内設定',
+  cash: '車両状態',
+  history: '記録表示',
+  summary: '精算画面',
+} as const;
+
+// ---- TIMS 風ビープ音（WebAudio 生成、素材なし） ----
+let audioCtx: AudioContext | null = null;
+function beep(freq = 2093, ms = 55, delayMs = 0) {
+  try {
+    audioCtx ??= new AudioContext();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
+    const t0 = audioCtx.currentTime + delayMs / 1000;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.04, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + ms / 1000 + 0.02);
+  } catch { /* 音が出せない環境では無視 */ }
+}
+function confirmBeep() {
+  beep(1568, 70);
+  beep(2093, 110, 90);
+}
+
+function useClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 250);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
 interface Selection {
   mode: ModeId | null;
@@ -305,7 +321,7 @@ function CountsEditor(props: {
           const over = max !== undefined && count > max;
           return (
             <Grid key={d} size={{ xs: 4, sm: 4 }}>
-              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: '8px', borderColor: over ? 'error.main' : undefined }}>
+              <Paper variant="outlined" sx={{ p: 0.5, borderRadius: '3px', borderColor: over ? 'error.main' : undefined }}>
                 <Typography variant="caption" color={over ? 'error' : 'text.secondary'}>
                   {d.toLocaleString()}円{max !== undefined ? ` / 在庫${max}` : ''}
                 </Typography>
@@ -319,7 +335,7 @@ function CountsEditor(props: {
                     type="number"
                     value={count}
                     onChange={(e) => setCount(d, Number(e.target.value))}
-                    inputProps={{ min: 0, style: { textAlign: 'center', width: 44 } }}
+                    inputProps={{ min: 0, inputMode: 'numeric', style: { textAlign: 'center', width: 44 } }}
                     error={over}
                   />
                   <IconButton size="small" onClick={() => setCount(d, count + 1)}>
@@ -770,7 +786,7 @@ function WithdrawDialog(props: {
             type="number"
             value={amount || ''}
             onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
-            inputProps={{ min: 0 }}
+            inputProps={{ min: 0, inputMode: 'numeric' }}
           />
           {!props.settlement && amount > withdrawable && (
             <Alert severity="error">出金可能額を超えています</Alert>
@@ -1023,7 +1039,7 @@ function TransferDialog(props: {
             type="number"
             value={amount || ''}
             onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
-            inputProps={{ min: 0 }}
+            inputProps={{ min: 0, inputMode: 'numeric' }}
           />
           {!props.settlement && amount > withdrawable && (
             <Alert severity="error">出金可能額を超えています</Alert>
@@ -1103,7 +1119,7 @@ function ItemDialog(props: {
           <TextField
             label="価格（円）" type="number" value={price}
             onChange={(e) => setPrice(Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
-            inputProps={{ min: 0 }}
+            inputProps={{ min: 0, inputMode: 'numeric' }}
           />
           <FormControlLabel
             control={<Checkbox checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} />}
@@ -1113,7 +1129,7 @@ function ItemDialog(props: {
             <TextField
               label="在庫数（初期在庫）" type="number" value={stock}
               onChange={(e) => setStock(Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
-              inputProps={{ min: 0 }}
+              inputProps={{ min: 0, inputMode: 'numeric' }}
             />
           )}
           <UserSelect users={props.users} value={recipient} onChange={setRecipient} label="売上を受け取る人" />
@@ -1216,12 +1232,12 @@ type TabId = 'register' | 'items' | 'cash' | 'history' | 'summary';
 
 export default function App() {
   useStoreTick();
-  const [dark, setDark] = useState(() => {
+  const [soundOn, setSoundOn] = useState(() => {
     try {
-      const saved = localStorage.getItem(DARK_KEY);
+      const saved = localStorage.getItem(SOUND_KEY);
       if (saved !== null) return saved === '1';
     } catch { /* ignore */ }
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    return true;
   });
   const [selection, setSelectionState] = useState<Selection>(loadSelection);
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
@@ -1254,97 +1270,97 @@ export default function App() {
   useWakeLock(wakeLock);
 
   const { mode } = selection;
-  const scheme = MODE_SCHEMES[mode ?? 'yakiri'][dark ? 'dark' : 'light'];
+  const scheme = MODE_SCHEMES[mode ?? 'yakiri'].scheme;
+  const now = useClock();
 
-  const toggleDark = () => {
-    const next = !dark;
-    setDark(next);
-    try { localStorage.setItem(DARK_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    try { localStorage.setItem(SOUND_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+    if (next) beep();
   };
 
-  // M3 / M3 Expressive 仕様に沿ったテーマ。
-  // シェイプスケール: extra-small 4 / small 8 / medium 12 / large 16 /
-  // extra-large 28 / full。タイプスケールは M3 の display〜label を対応付け。
+  // ボタン押下で TIMS 風ビープ（タッチパネルの操作音）
+  useEffect(() => {
+    if (!soundOn) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('button, [role="button"], .MuiMenuItem-root')) beep();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [soundOn]);
+
+  // TIMS モニタ再現テーマ。平坦な単色面・矩形・細罫線・ドットゴシック。
   const theme = useMemo(
     () =>
       createTheme({
         palette: {
-          mode: dark ? 'dark' : 'light',
+          mode: 'dark',
           primary: {
-            main: scheme.primary,
-            light: scheme.primaryContainer,
-            dark: scheme.onPrimaryContainer,
-            contrastText: scheme.onPrimary,
+            main: scheme.primary, light: scheme.primaryContainer,
+            dark: scheme.onPrimaryContainer, contrastText: scheme.onPrimary,
           },
           secondary: {
-            main: scheme.secondary,
-            light: scheme.secondaryContainer,
-            dark: scheme.onSecondaryContainer,
-            contrastText: scheme.onSecondary,
+            main: scheme.secondary, light: scheme.secondaryContainer,
+            dark: scheme.onSecondaryContainer, contrastText: scheme.onSecondary,
           },
+          warning: { main: TIMS.yellow, contrastText: '#2e2a00' },
           error: {
-            main: scheme.error,
-            light: scheme.errorContainer,
-            dark: scheme.onErrorContainer,
-            contrastText: scheme.onError,
+            main: scheme.error, light: scheme.errorContainer,
+            dark: scheme.onErrorContainer, contrastText: scheme.onError,
           },
-          background: { default: scheme.surface, paper: scheme.surfaceContainerLow },
-          text: { primary: scheme.onSurface, secondary: scheme.onSurfaceVariant },
-          divider: scheme.outlineVariant,
-          // M3 状態レイヤー: hover 8% / focus 10% / pressed 10% / disabled content 38%
+          success: { main: TIMS.green, contrastText: '#04140c' },
+          info: { main: TIMS.cyan, contrastText: '#04222e' },
+          background: { default: TIMS.bezel, paper: TIMS.panel },
+          text: { primary: TIMS.text, secondary: TIMS.textDim },
+          divider: TIMS.lineDim,
           action: {
-            hoverOpacity: 0.08,
-            focusOpacity: 0.1,
-            selectedOpacity: 0.08,
-            activatedOpacity: 0.1,
-            disabledOpacity: 0.38,
+            hoverOpacity: 0.12, focusOpacity: 0.16,
+            selectedOpacity: 0.16, activatedOpacity: 0.16, disabledOpacity: 0.45,
           },
         },
         typography: {
+          // MS ゴシックのビットマップ字形が狙い。無い環境では等幅ドット角ゴシックの
+          // DotGothic16（OFL、自前ホスティング・サブセット）を次点にする
           fontFamily:
-            '"Roboto","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif',
-          // M3 タイプスケール（サイズ/行高）。見出しは emphasized 相当の太さ
-          h1: { fontSize: 57, lineHeight: '64px', fontWeight: 400 },
-          h2: { fontSize: 45, lineHeight: '52px', fontWeight: 400 },
-          h3: { fontSize: 36, lineHeight: '44px', fontWeight: 400 },
-          h4: { fontSize: 32, lineHeight: '40px', fontWeight: 700 },
-          h5: { fontSize: 28, lineHeight: '36px', fontWeight: 700 },
-          h6: { fontSize: 24, lineHeight: '32px', fontWeight: 700 },
-          subtitle1: { fontSize: 16, lineHeight: '24px', fontWeight: 500 },
-          subtitle2: { fontSize: 14, lineHeight: '20px', fontWeight: 500 },
-          body1: { fontSize: 16, lineHeight: '24px' },
-          body2: { fontSize: 14, lineHeight: '20px' },
-          caption: { fontSize: 12, lineHeight: '16px' },
-          button: { fontSize: 14, lineHeight: '20px', fontWeight: 500, letterSpacing: '0.1px' },
-          overline: { fontSize: 11, lineHeight: '16px', fontWeight: 500, letterSpacing: '0.5px' },
+            '"MS Gothic","ＭＳ ゴシック","DotGothic16","Hiragino Kaku Gothic ProN",sans-serif',
+          h4: { fontSize: 32, lineHeight: 1.25 },
+          h5: { fontSize: 32, lineHeight: 1.25 },
+          h6: { fontSize: 16, lineHeight: 1.5 },
+          subtitle1: { fontSize: 16, lineHeight: 1.5 },
+          subtitle2: { fontSize: 16, lineHeight: 1.5 },
+          body1: { fontSize: 16, lineHeight: 1.5 },
+          body2: { fontSize: 16, lineHeight: 1.5 },
+          caption: { fontSize: 16, lineHeight: 1.5 },
+          button: { fontSize: 16, lineHeight: 1.25 },
         },
-        shape: { borderRadius: 12 },
+        shape: { borderRadius: 3 },
         components: {
           MuiCssBaseline: {
             styleOverrides: {
               body: {
-                backgroundColor: scheme.surface,
+                backgroundColor: TIMS.bezel,
                 minHeight: '100dvh',
                 fontVariantNumeric: 'tabular-nums',
                 WebkitTapHighlightColor: 'transparent',
+                overscrollBehavior: 'none',
+                // ドット字形の輪郭を保つ（アンチエイリアス無効）
+                WebkitFontSmoothing: 'none' as never,
+                textRendering: 'optimizeSpeed',
               },
-              '@media (prefers-reduced-motion: reduce)': {
-                '*, *::before, *::after': {
-                  transitionDuration: '0.01ms !important',
-                  animationDuration: '0.01ms !important',
-                },
-              },
+              // ドットゴシックは太字グリフが無いため合成太字を避ける
+              'b, strong': { color: TIMS.cyanPale },
             },
           },
-          // カード: shape medium(12)。filled は surface-container-low 相当
           MuiCard: {
             styleOverrides: {
               root: {
                 backgroundImage: 'none',
-                backgroundColor: scheme.surfaceContainerLow,
-                borderRadius: 12,
+                backgroundColor: TIMS.panel,
+                borderRadius: 3,
                 boxShadow: 'none',
-                transition: `border-radius 300ms ${EASING_SPRING}, background-color 200ms ${EASING_STANDARD}`,
+                '&.MuiPaper-outlined': { border: `1px solid ${TIMS.lineDim}` },
               },
             },
           },
@@ -1352,112 +1368,108 @@ export default function App() {
             styleOverrides: {
               root: {
                 backgroundImage: 'none',
-                backgroundColor: scheme.surfaceContainerLow,
-                borderRadius: 12,
+                backgroundColor: TIMS.panel,
+                borderRadius: 3,
+                boxShadow: 'none',
               },
-              outlined: { borderColor: scheme.outlineVariant },
+              outlined: { border: `1px solid ${TIMS.lineDim}` },
             },
           },
-          // ボタン: shape full、高さ40（Expressive small）。sizeLarge は medium 56
+          // TIMS タッチボタン: 青地・白文字・細い明色枠・矩形。
+          // 押下で沈み込み＋反転、無効は灰色。
           MuiButton: {
             styleOverrides: {
               root: {
-                borderRadius: 999,
-                minHeight: 40,
-                padding: '10px 24px',
+                borderRadius: 3,
+                minHeight: 48,
+                padding: '8px 16px',
                 textTransform: 'none',
                 boxShadow: 'none',
-                transition: `background-color 100ms ${EASING_STANDARD}, box-shadow 100ms ${EASING_STANDARD}, border-radius 300ms ${EASING_SPRING}`,
-                '&:hover': { boxShadow: 'none' },
-                '&:active': { borderRadius: 16 },
-              },
-              contained: {
+                color: '#ffffff',
+                background: `linear-gradient(180deg, ${TIMS.blueTop} 0%, #1d5c8f 55%, ${TIMS.blueBottom} 100%)`,
+                border: `1px solid ${TIMS.blueBorder}`,
                 '&:hover': {
-                  backgroundColor: scheme.primary,
-                  boxShadow:
-                    '0 1px 2px rgba(0,0,0,0.3), 0 1px 3px 1px rgba(0,0,0,0.15)',
+                  background: `linear-gradient(180deg, #3a8fd4 0%, #256da6 55%, #174a75 100%)`,
+                  boxShadow: 'none',
+                },
+                '&:active': {
+                  background: TIMS.selectedBg,
+                  color: TIMS.selectedText,
+                  transform: 'translateY(1px)',
+                },
+                '&.Mui-disabled': {
+                  background: '#5a6666',
+                  color: '#aebbbb',
+                  border: `1px solid ${TIMS.lineDim}`,
                 },
               },
-              outlined: {
-                borderColor: scheme.outline,
-                color: scheme.primary,
-                '&:hover': {
-                  borderColor: scheme.outline,
-                  backgroundColor: `color-mix(in srgb, ${scheme.primary} 8%, transparent)`,
-                },
-              },
+              contained: { color: '#ffffff' },
+              outlined: { color: '#ffffff' },
               text: {
-                padding: '10px 12px',
-                '&:hover': {
-                  backgroundColor: `color-mix(in srgb, ${scheme.primary} 8%, transparent)`,
-                },
+                background: 'transparent',
+                border: '1px solid transparent',
+                color: TIMS.cyanPale,
+                '&:hover': { background: 'rgba(55,230,255,0.12)' },
+                '&:active': { background: TIMS.selectedBg, color: TIMS.selectedText },
               },
-              sizeLarge: { minHeight: 56, padding: '16px 24px', fontSize: 16 },
-              sizeSmall: { minHeight: 40, padding: '10px 16px' },
+              colorError: {
+                background: 'linear-gradient(180deg, #b03a3a 0%, #7c1d1d 100%)',
+                borderColor: '#ffb3ab',
+              },
+              sizeLarge: { minHeight: 56, fontSize: 18, padding: '10px 20px' },
+              sizeSmall: { minHeight: 44, fontSize: 16, padding: '6px 12px' },
             },
           },
-          // チップ: 高さ32、shape small(8)
+          MuiIconButton: {
+            styleOverrides: {
+              root: {
+                width: 48, height: 48, borderRadius: 3,
+                color: TIMS.cyanPale,
+                '&:hover': { backgroundColor: 'rgba(55,230,255,0.12)' },
+                '&:active': { backgroundColor: TIMS.selectedBg, color: TIMS.selectedText },
+              },
+              sizeSmall: { width: 44, height: 44 },
+            },
+          },
+          // チップは矩形の表示枠として使う（シアン/黄文字の黒地）
           MuiChip: {
             styleOverrides: {
               root: {
-                height: 32,
-                borderRadius: 8,
-                fontSize: 14,
-                fontWeight: 500,
-                backgroundColor: scheme.surfaceContainerLow,
-                color: scheme.onSurfaceVariant,
-                border: `1px solid ${scheme.outlineVariant}`,
+                height: 30, borderRadius: 2, fontSize: 14,
+                backgroundColor: '#101818', color: TIMS.cyanPale,
+                border: `1px solid ${TIMS.lineDim}`,
               },
-              colorPrimary: {
-                backgroundColor: scheme.primaryContainer,
-                color: scheme.onPrimaryContainer,
-                border: 'none',
-              },
-              colorSecondary: {
-                backgroundColor: scheme.secondaryContainer,
-                color: scheme.onSecondaryContainer,
-                border: 'none',
-              },
-              colorError: {
-                backgroundColor: scheme.errorContainer,
-                color: scheme.onErrorContainer,
-                border: 'none',
-              },
-              sizeSmall: { height: 32, fontSize: 14 },
-              label: { paddingLeft: 12, paddingRight: 12 },
-              icon: { marginLeft: 8, fontSize: 18 },
+              colorPrimary: { backgroundColor: scheme.primaryContainer, color: '#ffffff', border: `1px solid ${scheme.primary}` },
+              colorSecondary: { backgroundColor: '#14506e', color: '#dff6ff', border: `1px solid ${TIMS.cyan}` },
+              colorWarning: { backgroundColor: '#000000', color: TIMS.yellow, border: `1px solid ${TIMS.yellow}` },
+              colorError: { backgroundColor: '#000000', color: '#ff8a80', border: '1px solid #ff8a80' },
+              colorSuccess: { backgroundColor: '#000000', color: TIMS.green, border: `1px solid ${TIMS.green}` },
+              sizeSmall: { height: 30, fontSize: 16 },
+              label: { paddingLeft: 8, paddingRight: 8 },
+              icon: { marginLeft: 6, fontSize: 16 },
             },
           },
-          // 小型トップアプリバー: 高さ64、surface、タイトル title-large
           MuiAppBar: {
             styleOverrides: {
               root: {
-                backgroundImage: 'none',
-                backgroundColor: scheme.surface,
-                color: scheme.onSurface,
-                boxShadow: 'none',
-                borderBottom: `1px solid ${scheme.outlineVariant}`,
+                backgroundImage: 'none', backgroundColor: TIMS.header,
+                color: TIMS.text, boxShadow: 'none',
+                borderBottom: `1px solid ${TIMS.lineDim}`,
               },
             },
           },
-          MuiToolbar: {
-            styleOverrides: { root: { minHeight: 64, paddingLeft: 16, paddingRight: 16 } },
-          },
-          // ダイアログ: shape extra-large(28)、surface-container-high、
-          // 画面高を超えたら内容だけスクロール（タイトル/アクション固定）
+          // ダイアログ = TIMS 設定画面（暗いパネル、緑タイトル、内部スクロール）
           MuiDialog: {
             styleOverrides: {
-              root: {
-                '& .MuiBackdrop-root': { backgroundColor: 'rgba(0,0,0,0.32)' },
-              },
+              root: { '& .MuiBackdrop-root': { backgroundColor: 'rgba(0,0,0,0.72)' } },
               paper: {
-                backgroundColor: scheme.surfaceContainerHigh,
-                borderRadius: 28,
-                margin: 16,
-                width: 'calc(100% - 32px)',
-                maxHeight: 'calc(100dvh - 32px)',
-                boxShadow:
-                  '0 1px 3px rgba(0,0,0,0.3), 0 4px 8px 3px rgba(0,0,0,0.15)',
+                backgroundColor: TIMS.bg,
+                border: `2px solid ${TIMS.line}`,
+                borderRadius: 3,
+                margin: 12,
+                width: 'calc(100% - 24px)',
+                maxHeight: 'calc(100dvh - 24px)',
+                boxShadow: 'none',
               },
             },
           },
@@ -1465,78 +1477,65 @@ export default function App() {
             styleOverrides: {
               root: {
                 flexShrink: 0,
-                padding: '24px 24px 16px',
-                fontSize: 24,
-                lineHeight: '32px',
-                fontWeight: 400,
+                padding: '12px 16px 8px',
+                fontSize: 32, lineHeight: 1.25,
+                color: TIMS.green,
+                backgroundColor: '#101818',
+                borderBottom: `1px solid ${TIMS.lineDim}`,
               },
             },
           },
           MuiDialogContent: {
             styleOverrides: {
               root: {
-                flex: '1 1 auto',
-                overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch',
-                padding: '0 24px',
+                flex: '1 1 auto', overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch', padding: '16px',
               },
             },
           },
           MuiDialogActions: {
             styleOverrides: {
               root: {
-                flexShrink: 0,
-                padding: '24px',
-                paddingBottom: 'max(24px, env(safe-area-inset-bottom))',
-                gap: 8,
-                flexWrap: 'wrap',
+                flexShrink: 0, padding: '12px 16px',
+                paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+                gap: 8, flexWrap: 'wrap',
+                backgroundColor: '#101818',
+                borderTop: `1px solid ${TIMS.lineDim}`,
               },
             },
           },
-          // メニュー: shape extra-small(4)、surface-container、項目高さ48。
-          // 項目が多い場合は画面内に収めてスクロール
           MuiMenu: {
             styleOverrides: {
               paper: {
-                backgroundColor: scheme.surfaceContainer,
-                borderRadius: 4,
+                backgroundColor: TIMS.panelDark,
+                border: `1px solid ${TIMS.line}`,
+                borderRadius: 2,
                 maxHeight: 'min(480px, calc(100dvh - 32px))',
-                overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch',
-                boxShadow:
-                  '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
+                overflowY: 'auto', WebkitOverflowScrolling: 'touch',
+                boxShadow: 'none',
               },
-              list: { padding: '8px 0' },
+              list: { padding: 0 },
             },
           },
           MuiPopover: {
             styleOverrides: {
               paper: {
-                backgroundColor: scheme.surfaceContainer,
-                borderRadius: 4,
-                maxHeight: 'calc(100dvh - 32px)',
-                overflowY: 'auto',
+                backgroundColor: TIMS.panelDark,
+                border: `1px solid ${TIMS.line}`, borderRadius: 2,
+                maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
               },
             },
           },
           MuiMenuItem: {
             styleOverrides: {
               root: {
-                minHeight: 48,
-                padding: '0 12px',
-                fontSize: 16,
-                lineHeight: '24px',
-                whiteSpace: 'normal',
-                overflowWrap: 'anywhere',
-                '&:hover': {
-                  backgroundColor: `color-mix(in srgb, ${scheme.onSurface} 8%, transparent)`,
-                },
+                minHeight: 48, padding: '8px 12px', fontSize: 16,
+                whiteSpace: 'normal', overflowWrap: 'anywhere',
+                borderBottom: `1px solid ${TIMS.lineDim}`,
+                '&:hover': { backgroundColor: 'rgba(55,230,255,0.14)' },
                 '&.Mui-selected': {
-                  backgroundColor: scheme.secondaryContainer,
-                  color: scheme.onSecondaryContainer,
-                  '&:hover': {
-                    backgroundColor: scheme.secondaryContainer,
-                  },
+                  backgroundColor: TIMS.selectedBg, color: TIMS.selectedText,
+                  '&:hover': { backgroundColor: TIMS.selectedBg },
                 },
               },
             },
@@ -1545,177 +1544,147 @@ export default function App() {
             defaultProps: {
               MenuProps: {
                 PaperProps: {
-                  sx: {
-                    maxHeight: 'min(480px, calc(100dvh - 32px))',
-                    overflowY: 'auto',
-                  },
+                  sx: { maxHeight: 'min(480px, calc(100dvh - 32px))', overflowY: 'auto' },
                 },
-                marginThreshold: 16,
+                marginThreshold: 12,
               },
             },
             styleOverrides: {
-              root: { minHeight: 56 },
+              root: { minHeight: 52 },
               select: { display: 'flex', alignItems: 'center' },
+              icon: { color: TIMS.cyanPale },
             },
           },
-          // テキストフィールド（outlined）: shape extra-small(4)、高さ56
+          // 入力欄 = 黒地にシアン文字（表示器風）
           MuiOutlinedInput: {
             styleOverrides: {
               root: {
-                borderRadius: 4,
-                minHeight: 56,
-                '& .MuiOutlinedInput-notchedOutline': { borderColor: scheme.outline },
-                '&:hover .MuiOutlinedInput-notchedOutline': {
-                  borderColor: scheme.onSurface,
-                },
+                borderRadius: 2, minHeight: 52,
+                backgroundColor: '#101818', color: TIMS.cyanPale,
+                '& .MuiOutlinedInput-notchedOutline': { borderColor: TIMS.line },
+                '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#ffffff' },
                 '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                  borderColor: scheme.primary,
-                  borderWidth: 2,
+                  borderColor: TIMS.cyan, borderWidth: 2,
                 },
+                '&.Mui-disabled': { color: '#8a9a9a' },
               },
-              input: { padding: '16px' },
+              input: { padding: '12px' },
               sizeSmall: { minHeight: 48 },
             },
           },
           MuiInputLabel: {
             styleOverrides: {
-              root: { color: scheme.onSurfaceVariant, '&.Mui-focused': { color: scheme.primary } },
+              root: {
+                color: TIMS.textDim,
+                '&.Mui-focused': { color: TIMS.cyan },
+                '&.MuiInputLabel-shrink': {
+                  backgroundColor: TIMS.bg, padding: '0 4px',
+                },
+              },
             },
           },
-          // リスト: 1行56 / 2行72、左右パディング16
-          MuiList: { styleOverrides: { root: { padding: '8px 0' } } },
+          MuiList: { styleOverrides: { root: { padding: 0 } } },
           MuiListItem: {
             styleOverrides: {
-              root: { minHeight: 56, paddingLeft: 16, paddingRight: 16 },
+              root: { minHeight: 56, paddingLeft: 12, paddingRight: 12 },
             },
           },
           MuiListItemText: {
             styleOverrides: {
-              primary: { fontSize: 16, lineHeight: '24px' },
-              secondary: { fontSize: 14, lineHeight: '20px', color: scheme.onSurfaceVariant },
-            },
-          },
-          MuiIconButton: {
-            styleOverrides: {
-              root: {
-                width: 48,
-                height: 48,
-                color: scheme.onSurfaceVariant,
-                '&:hover': {
-                  backgroundColor: `color-mix(in srgb, ${scheme.onSurfaceVariant} 8%, transparent)`,
-                },
-              },
-              sizeSmall: { width: 40, height: 40 },
+              primary: { fontSize: 16, lineHeight: 1.4 },
+              secondary: { fontSize: 16, lineHeight: 1.45, color: TIMS.textDim },
             },
           },
           MuiCardActionArea: {
             styleOverrides: {
               root: {
-                transition: `background-color 100ms ${EASING_STANDARD}`,
-                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0.08 },
+                '&:hover .MuiCardActionArea-focusHighlight': { opacity: 0.1 },
+                '&:active': { backgroundColor: 'rgba(55,230,255,0.16)' },
               },
             },
           },
           MuiAlert: {
             styleOverrides: {
-              root: { borderRadius: 12, padding: '12px 16px', alignItems: 'center' },
-              standardInfo: {
-                backgroundColor: scheme.secondaryContainer,
-                color: scheme.onSecondaryContainer,
+              root: {
+                borderRadius: 2, padding: '10px 12px', alignItems: 'center',
+                backgroundColor: '#101818', border: `1px solid ${TIMS.line}`,
+                color: TIMS.text,
               },
-              standardWarning: {
-                backgroundColor: scheme.tertiaryContainer,
-                color: scheme.onTertiaryContainer,
-              },
-              standardError: {
-                backgroundColor: scheme.errorContainer,
-                color: scheme.onErrorContainer,
-              },
+              standardInfo: { borderColor: TIMS.cyan, color: TIMS.cyanPale },
+              standardWarning: { borderColor: TIMS.yellow, color: TIMS.yellow },
+              standardError: { borderColor: '#ff8a80', color: '#ffb3ab' },
+              standardSuccess: { borderColor: TIMS.green, color: TIMS.green },
+              icon: { color: 'inherit' },
             },
           },
-          // スナックバー: inverse-surface、shape extra-small(4)、高さ48
           MuiSnackbar: {
             styleOverrides: {
               root: {
-                left: 16,
-                right: 16,
-                bottom: 'calc(96px + env(safe-area-inset-bottom))',
-                '@media (min-width:900px)': { bottom: 16, right: 'auto' },
+                left: 12, right: 12,
+                bottom: 'calc(84px + env(safe-area-inset-bottom))',
               },
             },
           },
           MuiSnackbarContent: {
             styleOverrides: {
               root: {
-                backgroundColor: scheme.inverseSurface,
-                color: scheme.inverseOnSurface,
-                borderRadius: 4,
-                minHeight: 48,
-                padding: '14px 16px',
-                fontSize: 14,
-                lineHeight: '20px',
-                boxShadow:
-                  '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
+                backgroundColor: '#000000', color: TIMS.green,
+                border: `1px solid ${TIMS.green}`, borderRadius: 2,
+                minHeight: 48, padding: '10px 14px', fontSize: 16,
+                boxShadow: 'none',
               },
             },
           },
-          // スイッチ: トラック52x32、サム16（選択時24）
           MuiSwitch: {
             styleOverrides: {
-              root: { width: 52, height: 32, padding: 0 },
+              root: { width: 56, height: 36, padding: 0 },
               switchBase: {
-                padding: 8,
+                padding: 6,
+                color: '#c8d6d6',
                 '&.Mui-checked': {
-                  transform: 'translateX(20px)',
-                  color: scheme.onPrimary,
+                  transform: 'translateX(20px)', color: '#04140c',
                   '& + .MuiSwitch-track': {
-                    backgroundColor: scheme.primary,
-                    opacity: 1,
-                    border: 'none',
+                    backgroundColor: TIMS.green, opacity: 1,
+                    border: `1px solid ${TIMS.green}`,
                   },
-                  '& .MuiSwitch-thumb': { width: 24, height: 24 },
                 },
               },
               thumb: {
-                width: 16,
-                height: 16,
-                marginTop: 4,
-                marginLeft: 4,
-                backgroundColor: scheme.outline,
-                boxShadow: 'none',
-                transition: `all 200ms ${EASING_EMPHASIZED}`,
+                width: 22, height: 22, borderRadius: 2,
+                backgroundColor: '#c8d6d6', boxShadow: 'none',
               },
               track: {
-                borderRadius: 999,
-                backgroundColor: scheme.surfaceContainerHighest,
-                border: `2px solid ${scheme.outline}`,
-                opacity: 1,
+                borderRadius: 2, backgroundColor: '#101818',
+                border: `1px solid ${TIMS.line}`, opacity: 1,
               },
             },
           },
           MuiCheckbox: {
             styleOverrides: {
-              root: { width: 48, height: 48, color: scheme.onSurfaceVariant },
+              root: {
+                width: 48, height: 48, borderRadius: 2, color: TIMS.cyanPale,
+                '&.Mui-checked': { color: TIMS.green },
+              },
             },
           },
           MuiDivider: {
-            styleOverrides: { root: { borderColor: scheme.outlineVariant } },
+            styleOverrides: { root: { borderColor: TIMS.lineDim } },
           },
           MuiTooltip: {
             styleOverrides: {
               tooltip: {
-                backgroundColor: scheme.inverseSurface,
-                color: scheme.inverseOnSurface,
-                borderRadius: 4,
-                fontSize: 12,
-                lineHeight: '16px',
-                padding: '4px 8px',
+                backgroundColor: '#000000', color: TIMS.cyanPale,
+                border: `1px solid ${TIMS.line}`, borderRadius: 2,
+                fontSize: 12, padding: '4px 8px',
               },
             },
           },
+          MuiCircularProgress: {
+            styleOverrides: { root: { color: TIMS.cyan } },
+          },
         },
       }),
-    [dark, scheme],
+    [scheme],
   );
 
   const setSelection = (next: Selection) => {
@@ -1912,46 +1881,15 @@ export default function App() {
     { id: 'event', label: 'イベント' },
   ];
   const renderSetup = () => (
-    <Container
-      maxWidth="md"
-      sx={{
-        pt: 'max(32px, env(safe-area-inset-top))',
-        pb: 'max(32px, env(safe-area-inset-bottom))',
-        px: { xs: 2, sm: 3 },
-      }}
-    >
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <Typography variant="h5" sx={{ flex: 1 }}>コミケレジ</Typography>
-        <Tooltip title="ダークモード切替">
-          <IconButton onClick={toggleDark}>
-            {dark ? <LightModeIcon /> : <DarkModeIcon />}
-          </IconButton>
-        </Tooltip>
-      </Stack>
-      <Stack direction="row" spacing={1} sx={{ mt: 2, mb: 3 }} flexWrap="wrap" useFlexGap>
-        {setupSteps.map((s, i) => {
-          const active = effectiveStep === s.id;
-          return (
-            <Chip
-              key={s.id}
-              label={`${i + 1}. ${s.label}`}
-              color={active ? 'secondary' : 'default'}
-              sx={{
-                transition: `background-color 200ms ${EASING_STANDARD}, border-radius 300ms ${EASING_SPRING}`,
-                borderRadius: active ? '999px' : '8px',
-              }}
-            />
-          );
-        })}
-      </Stack>
+    <Box sx={{ maxWidth: 960, mx: 'auto', px: { xs: 1.5, sm: 2.5 }, py: 2 }}>
       {isDemo && <Alert severity="warning" sx={{ mb: 2 }}>デモモード（本番DBには接続しません）</Alert>}
       {effectiveStep === 'mode' && (
         <>
-          <Typography variant="h6" gutterBottom>動作モードを選択</Typography>
+          <Typography variant="h6" gutterBottom sx={{ color: TIMS.green }}>動作モードを選択</Typography>
           <Grid container spacing={2}>
             {(Object.keys(MODES) as ModeId[]).map((m) => {
               const ModeIcon = MODE_ICONS[m];
-              const mScheme = MODE_SCHEMES[m][dark ? 'dark' : 'light'];
+              const mScheme = MODE_SCHEMES[m].scheme;
               const selected = m === mode;
               return (
                 <Grid key={m} size={{ xs: 12, sm: 4 }}>
@@ -1959,7 +1897,7 @@ export default function App() {
                     variant="outlined"
                     sx={{
                       height: '100%',
-                      borderRadius: selected ? '28px' : '12px',
+                      borderRadius: '3px',
                       borderColor: selected ? mScheme.primary : scheme.outlineVariant,
                       borderWidth: selected ? 2 : 1,
                       backgroundColor: selected
@@ -1985,7 +1923,7 @@ export default function App() {
                             sx={{
                               width: 56,
                               height: 56,
-                              borderRadius: '999px',
+                              borderRadius: '3px',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -1995,7 +1933,6 @@ export default function App() {
                               color: selected
                                 ? mScheme.onPrimary
                                 : mScheme.onPrimaryContainer,
-                              transition: `background-color 200ms ${EASING_STANDARD}`,
                             }}
                           >
                             <ModeIcon />
@@ -2009,7 +1946,7 @@ export default function App() {
                         <Typography
                           sx={{
                             mt: 2,
-                            fontSize: 22,
+                            fontSize: 32,
                             lineHeight: '28px',
                             fontWeight: 700,
                             overflowWrap: 'anywhere',
@@ -2036,7 +1973,7 @@ export default function App() {
       )}
       {effectiveStep === 'user' && mode && (
         <>
-          <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>
+          <Typography variant="h6" sx={{ overflowWrap: 'anywhere', color: TIMS.green }}>
             ユーザーを選択
           </Typography>
           <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
@@ -2052,7 +1989,7 @@ export default function App() {
                     sx={{
                       position: 'relative',
                       height: '100%',
-                      borderRadius: selected ? '28px' : '12px',
+                      borderRadius: '3px',
                       borderColor: selected ? scheme.primary : scheme.outlineVariant,
                       borderWidth: selected ? 2 : 1,
                       backgroundColor: selected
@@ -2073,7 +2010,7 @@ export default function App() {
                             width: 56,
                             height: 56,
                             mx: 'auto',
-                            borderRadius: '999px',
+                            borderRadius: '3px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -2083,9 +2020,8 @@ export default function App() {
                             color: selected
                               ? scheme.onPrimary
                               : scheme.onSecondaryContainer,
-                            fontSize: 22,
+                            fontSize: 32,
                             fontWeight: 700,
-                            transition: `background-color 200ms ${EASING_STANDARD}`,
                           }}
                         >
                           {u.name.slice(0, 1)}
@@ -2137,7 +2073,7 @@ export default function App() {
                         width: 56,
                         height: 56,
                         mx: 'auto',
-                        borderRadius: '999px',
+                        borderRadius: '3px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -2173,7 +2109,7 @@ export default function App() {
       )}
       {effectiveStep === 'event' && mode && user && (
         <>
-          <Typography variant="h6">イベントを選択</Typography>
+          <Typography variant="h6" sx={{ color: TIMS.green }}>イベントを選択</Typography>
           <Typography variant="body2" color="text.secondary" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
             {MODES[mode].label} / {user}
           </Typography>
@@ -2194,7 +2130,7 @@ export default function App() {
                       key={ev.id}
                       variant="outlined"
                       sx={{
-                        borderRadius: selected ? '28px' : '12px',
+                        borderRadius: '3px',
                         borderColor: selected ? scheme.primary : scheme.outlineVariant,
                         borderWidth: selected ? 2 : 1,
                         backgroundColor: selected
@@ -2216,7 +2152,7 @@ export default function App() {
                                 width: 48,
                                 height: 48,
                                 flexShrink: 0,
-                                borderRadius: '999px',
+                                borderRadius: '3px',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2268,7 +2204,7 @@ export default function App() {
                 onClick={() => setEventDialogOpen(true)}
                 sx={{
                   mt: 3,
-                  borderRadius: '16px',
+                  borderRadius: '3px',
                   backgroundColor: scheme.primaryContainer,
                   color: scheme.onPrimaryContainer,
                   '&:hover': { backgroundColor: scheme.primaryContainer },
@@ -2287,7 +2223,7 @@ export default function App() {
           )}
         </>
       )}
-    </Container>
+    </Box>
   );
 
   // ---------- メイン画面 ----------
@@ -2332,9 +2268,11 @@ export default function App() {
             </Stack>
           ))}
           <Divider />
-          <Stack direction="row" justifyContent="space-between">
+          <Stack direction="row" justifyContent="space-between" alignItems="baseline">
             <Typography variant="h6">合計</Typography>
-            <Typography variant="h6">{yen(cartTotal)}</Typography>
+            <Typography sx={{ fontSize: 32, lineHeight: 1.2, color: TIMS.green }}>
+              {yen(cartTotal)}
+            </Typography>
           </Stack>
           <Button variant="contained" size="large" onClick={() => setCheckoutOpen(true)}>
             会計へ
@@ -2345,128 +2283,116 @@ export default function App() {
     </Paper>
   );
 
-  // M3 ナビゲーション: スマホはナビゲーションバー（高さ80、アクティブ
-  // インジケーター64x32ピル、アイコン24、ラベル label-medium、セーフエリア）、
-  // タブレットはナビゲーションレール（幅80、インジケーター56x32）。
-  const navItems: { id: TabId; label: string; Icon: typeof PointOfSaleIcon }[] = [
-    { id: 'register', label: 'レジ', Icon: PointOfSaleIcon },
-    { id: 'items', label: '頒布物', Icon: Inventory2Icon },
-    { id: 'cash', label: 'レジ金', Icon: AccountBalanceWalletIcon },
-    { id: 'history', label: '履歴', Icon: HistoryIcon },
-    { id: 'summary', label: '集計・精算', Icon: BarChartIcon },
+  // 下部メニュー: TIMS の青いメニューボタン列
+  const navItems: { id: TabId; label: string; tims: string }[] = [
+    { id: 'register', label: 'レジ', tims: '運転情報' },
+    { id: 'items', label: '頒布物', tims: '案内設定' },
+    { id: 'cash', label: 'レジ金', tims: '車両状態' },
+    { id: 'history', label: '履歴', tims: '記録表示' },
+    { id: 'summary', label: '集計・精算', tims: '精算画面' },
   ];
-  const renderNavDestination = (item: (typeof navItems)[number], rail: boolean) => {
-    const active = tab === item.id;
-    const { Icon } = item;
-    return (
-      <ButtonBase
-        key={item.id}
-        onClick={() => setTab(item.id)}
-        aria-label={item.label}
-        aria-current={active ? 'page' : undefined}
-        sx={{
-          flex: rail ? 'none' : 1,
-          width: rail ? 80 : 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '4px',
-          pt: rail ? 0 : '12px',
-          pb: rail ? 0 : '16px',
-          color: active ? scheme.onSurface : scheme.onSurfaceVariant,
-          '&:hover .nav-indicator': {
-            backgroundColor: active
-              ? scheme.secondaryContainer
-              : `color-mix(in srgb, ${scheme.onSurface} 8%, transparent)`,
-          },
-        }}
-      >
-        <Box
-          className="nav-indicator"
-          sx={{
-            width: rail ? 56 : 64,
-            height: 32,
-            borderRadius: '999px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: active ? scheme.secondaryContainer : 'transparent',
-            color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-            transform: active ? 'scaleX(1)' : 'scaleX(0.6)',
-            transition: `transform 300ms ${EASING_SPRING}, background-color 200ms ${EASING_STANDARD}`,
-          }}
-        >
-          <Icon sx={{ fontSize: 24 }} />
-        </Box>
-        <Typography
-          sx={{
-            fontSize: 12,
-            lineHeight: '16px',
-            fontWeight: active ? 700 : 500,
-            letterSpacing: '0.5px',
-          }}
-        >
-          {item.label}
-        </Typography>
-      </ButtonBase>
-    );
-  };
-  const renderNavigation = () =>
-    isTablet ? (
-      <Box
-        component="nav"
-        aria-label="メインナビゲーション"
-        sx={{
-          position: 'fixed',
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: 80,
-          zIndex: 1100,
-          backgroundColor: scheme.surface,
-          borderRight: `1px solid ${scheme.outlineVariant}`,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          pt: 'max(16px, env(safe-area-inset-top))',
-          pb: 'max(16px, env(safe-area-inset-bottom))',
-          gap: '12px',
-          overflowY: 'auto',
-        }}
-      >
-        {navItems.map((item) => renderNavDestination(item, true))}
-      </Box>
-    ) : (
-      <Box
-        component="nav"
-        aria-label="メインナビゲーション"
-        sx={{
-          position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 1100,
-          height: 'calc(80px + env(safe-area-inset-bottom))',
-          paddingBottom: 'env(safe-area-inset-bottom)',
-          backgroundColor: scheme.surfaceContainer,
-          display: 'flex',
-          alignItems: 'stretch',
-        }}
-      >
-        {navItems.map((item) => renderNavDestination(item, false))}
-      </Box>
-    );
-
-  const renderMain = () => (
-    <Box
+  const timsMenuButton = (opts: {
+    key: string;
+    top: string;
+    bottom: string;
+    active: boolean;
+    disabled?: boolean;
+    onClick: () => void;
+  }) => (
+    <ButtonBase
+      key={opts.key}
+      onClick={opts.onClick}
+      disabled={opts.disabled}
+      aria-current={opts.active ? 'page' : undefined}
       sx={{
-        ml: isTablet ? '80px' : 0,
-        pb: isTablet ? 0 : 'calc(80px + env(safe-area-inset-bottom))',
+        flex: 1,
+        minWidth: 0,
+        minHeight: 60,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '1px',
+        px: 0.5,
+        borderRadius: '3px',
+        border: `1px solid ${opts.active ? '#ffffff' : TIMS.blueBorder}`,
+        color: opts.disabled ? '#8a9a9a' : opts.active ? TIMS.selectedText : '#ffffff',
+        background: opts.disabled
+          ? '#3a4545'
+          : opts.active
+            ? TIMS.selectedBg
+            : `linear-gradient(180deg, ${TIMS.blueTop} 0%, #1d5c8f 55%, ${TIMS.blueBottom} 100%)`,
+        '&:active': opts.disabled
+          ? {}
+          : { background: TIMS.selectedBg, color: TIMS.selectedText, transform: 'translateY(1px)' },
       }}
     >
-      <AppBar position="sticky">
-        <Toolbar sx={{ gap: 0.5, flexWrap: 'wrap', py: 0.5 }}>
-          <Typography sx={{ mr: 1, fontSize: 22, lineHeight: '28px', fontWeight: 700 }}>コミケレジ</Typography>
+      <Typography sx={{ fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+        {opts.top}
+      </Typography>
+      <Typography
+        sx={{
+          fontSize: 16, lineHeight: 1.2, whiteSpace: 'nowrap',
+          color: opts.active ? TIMS.selectedText : TIMS.cyanPale,
+        }}
+      >
+        {opts.bottom}
+      </Typography>
+    </ButtonBase>
+  );
+  const renderBottomMenu = () => (
+    <Box
+      component="nav"
+      aria-label="メインメニュー"
+      sx={{
+        flexShrink: 0,
+        display: 'flex',
+        gap: '6px',
+        px: '8px',
+        pt: '8px',
+        pb: 'max(8px, env(safe-area-inset-bottom))',
+        backgroundColor: '#101818',
+        borderTop: `1px solid ${TIMS.lineDim}`,
+      }}
+    >
+      {effectiveStep
+        ? setupSteps.map((st) =>
+            timsMenuButton({
+              key: st.id ?? '',
+              top: SCREEN_TITLES[st.id as 'mode' | 'user' | 'event'],
+              bottom: SCREEN_CODES[st.id as 'mode' | 'user' | 'event'],
+              active: effectiveStep === st.id,
+              disabled:
+                (st.id === 'user' && !mode) || (st.id === 'event' && (!mode || !user)),
+              onClick: () => setSetupStep(st.id),
+            }),
+          )
+        : navItems.map((item) =>
+            timsMenuButton({
+              key: item.id,
+              top: item.tims,
+              bottom: item.label,
+              active: tab === item.id,
+              onClick: () => setTab(item.id),
+            }),
+          )}
+    </Box>
+  );
+
+  const renderMain = () => (
+    <Box>
+      <Box
+        sx={{
+          position: 'sticky', top: 0, zIndex: 10,
+          backgroundColor: '#101818',
+          borderBottom: `1px solid ${TIMS.lineDim}`,
+          px: 1.5, py: 1,
+          display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap',
+        }}
+      >
+          <Typography sx={{ mr: 0.5, fontSize: 18, color: TIMS.green }}>
+            {SCREEN_TITLES[tab]}
+          </Typography>
           <Chip
             label={mode ? MODES[mode].label : ''}
             onClick={() => setSetupStep('mode')}
@@ -2508,15 +2434,14 @@ export default function App() {
               <ScreenLockPortraitIcon color={wakeLock ? 'primary' : 'inherit'} />
             </IconButton>
           </Tooltip>
-          <Tooltip title="ダークモード切替">
-            <IconButton color="inherit" onClick={toggleDark}>
-              {dark ? <LightModeIcon /> : <DarkModeIcon />}
+          <Tooltip title={soundOn ? '操作音 ON' : '操作音 OFF'}>
+            <IconButton color="inherit" onClick={toggleSound}>
+              {soundOn ? <VolumeUpIcon /> : <VolumeOffIcon />}
             </IconButton>
           </Tooltip>
-        </Toolbar>
-      </AppBar>
+      </Box>
 
-      <Container maxWidth="lg" sx={{ py: 2, pb: tab === 'register' && cartCount > 0 && !isTablet ? 12 : 4 }}>
+      <Box sx={{ maxWidth: 1180, mx: 'auto', px: { xs: 1.5, sm: 2.5 }, py: 2, pb: tab === 'register' && cartCount > 0 && !isTablet ? 12 : 3 }}>
         {isDemo && (
           <Alert
             severity="warning"
@@ -2531,6 +2456,44 @@ export default function App() {
         )}
 
         {tab === 'register' && (
+          <>
+          {/* 編成表示風ストリップ（運転情報画面 D01AB のドア・編成表示） */}
+          <Box
+            aria-hidden
+            sx={{
+              mb: 1.5, px: 1.5, py: 1,
+              backgroundColor: '#000000',
+              border: `1px solid ${TIMS.lineDim}`,
+              display: 'flex', alignItems: 'center', gap: 1, overflowX: 'auto',
+            }}
+          >
+            <Typography sx={{ fontSize: 13, color: TIMS.textDim, flexShrink: 0 }}>ドア</Typography>
+            {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((car) => (
+              <Box key={car} sx={{ flexShrink: 0, textAlign: 'center' }}>
+                <Box
+                  sx={{
+                    px: 0.75, fontSize: 12, lineHeight: '18px',
+                    border: `1px solid ${TIMS.line}`, color: '#ffffff',
+                  }}
+                >
+                  閉
+                </Box>
+                <Box
+                  sx={{
+                    mt: '2px', px: 0.75, fontSize: 13, lineHeight: '20px',
+                    backgroundColor: car <= 5 ? TIMS.cyanPale : '#5a6b6b',
+                    color: '#06222e',
+                    clipPath: car === 1 ? 'polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%)' : undefined,
+                  }}
+                >
+                  {car}
+                </Box>
+              </Box>
+            ))}
+            <Typography sx={{ ml: 'auto', fontSize: 13, color: TIMS.green, flexShrink: 0 }}>
+              路線認識：{mode ? MODES[mode].label : ''}
+            </Typography>
+          </Box>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
               {visibleItems.filter((i) => !i.archived).length === 0 ? (
@@ -2550,7 +2513,7 @@ export default function App() {
                           sx={{
                             opacity: soldOut ? 0.5 : 1,
                             height: '100%',
-                            borderRadius: inCart > 0 ? '28px' : '12px',
+                            borderRadius: '3px',
                             borderColor: inCart > 0 ? scheme.primary : scheme.outlineVariant,
                             borderWidth: inCart > 0 ? 2 : 1,
                             backgroundColor: inCart > 0
@@ -2563,7 +2526,7 @@ export default function App() {
                               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                                 {item.name}
                               </Typography>
-                              <Typography sx={{ fontSize: 22, lineHeight: '28px', fontWeight: 700, color: scheme.primary }}>{yen(item.price)}</Typography>
+                              <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: scheme.primary }}>{yen(item.price)}</Typography>
                               <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
                                 <Chip size="small" label={`受取: ${item.recipient}`} />
                                 <Chip
@@ -2588,6 +2551,7 @@ export default function App() {
               </Box>
             </Grid>
           </Grid>
+          </>
         )}
 
         {tab === 'items' && (
@@ -2656,7 +2620,7 @@ export default function App() {
               <Grid container spacing={1}>
                 {DENOMINATIONS.map((d) => (
                   <Grid key={d} size={{ xs: 4, sm: 2 }}>
-                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: '8px' }}>
+                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: '3px' }}>
                       <Typography variant="caption" color="text.secondary">{d.toLocaleString()}円</Typography>
                       <Typography variant="h6" color={(agg.drawer[String(d)] || 0) < 0 ? 'error' : undefined}>
                         {agg.drawer[String(d)] || 0}枚
@@ -2939,7 +2903,7 @@ export default function App() {
             </Paper>
           </Stack>
         )}
-      </Container>
+      </Box>
 
       {tab === 'register' && cartCount > 0 && !isTablet && (
         <Button
@@ -2951,31 +2915,141 @@ export default function App() {
             // ナビゲーションバー(80)+マージン16の上に配置
             position: 'fixed',
             right: 16,
-            bottom: 'calc(96px + env(safe-area-inset-bottom))',
+            bottom: 'calc(84px + env(safe-area-inset-bottom))',
             zIndex: 1100,
             height: 56,
-            borderRadius: '16px',
+            borderRadius: '3px',
             padding: '16px 20px',
-            backgroundColor: scheme.primaryContainer,
-            color: scheme.onPrimaryContainer,
             fontSize: 16,
-            boxShadow:
-              '0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)',
-            '&:hover': { backgroundColor: scheme.primaryContainer },
-            '&:active': { borderRadius: '28px' },
+            '&:active': { transform: 'translateY(1px)' },
           }}
         >
           会計へ {cartCount}点 / {yen(cartTotal)}
         </Button>
       )}
-      {renderNavigation()}
+    </Box>
+  );
+
+  const screenKey = effectiveStep ?? tab;
+  const renderShell = () => (
+    <Box
+      sx={{
+        height: '100dvh',
+        backgroundColor: TIMS.bezel,
+        p: { xs: 0, sm: 1.5 },
+        display: 'flex',
+        justifyContent: 'center',
+      }}
+    >
+      <Box
+        sx={{
+          flex: 1,
+          maxWidth: { xs: '100%', sm: 1180 },
+          display: 'flex',
+          flexDirection: 'column',
+          backgroundColor: TIMS.bg,
+          border: { xs: 'none', sm: `2px solid #2a2a2a` },
+          outline: { xs: 'none', sm: `1px solid ${TIMS.lineDim}` },
+          overflow: 'hidden',
+        }}
+      >
+        {/* 上部ステータスバー（黒地・時刻・速度/距離・初期選択） */}
+        <Box
+          sx={{
+            flexShrink: 0,
+            backgroundColor: TIMS.header,
+            px: 1.5,
+            pt: 'max(6px, env(safe-area-inset-top))',
+            pb: 0.75,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+          }}
+        >
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.green, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              TIMS{isDemo ? '（デモ）' : ''}　{mode ? MODES[mode].label : 'コミケレジ'}
+            </Typography>
+            <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.cyan, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {user ?? '----'}{currentEvent ? `　${currentEvent.name} ${currentEvent.date}` : ''}
+            </Typography>
+          </Box>
+          <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
+            <Typography
+              sx={{
+                fontFamily: '"DotGothic16","MS Gothic",monospace',
+                fontSize: 32, lineHeight: 1.1, color: '#ffffff',
+                letterSpacing: '2px',
+              }}
+            >
+              {pad2(now.getHours())}:{pad2(now.getMinutes())}:{pad2(now.getSeconds())}
+            </Typography>
+            <Typography
+              sx={{
+                fontFamily: '"DotGothic16","MS Gothic",monospace',
+                fontSize: 16, lineHeight: 1.25, color: TIMS.textDim,
+              }}
+            >
+              0km/h　0.0km
+            </Typography>
+          </Box>
+          <Box sx={{ textAlign: 'center', flexShrink: 0 }}>
+            <Button
+              size="small"
+              onClick={() => setSetupStep('mode')}
+              sx={{ minHeight: 44, px: 1.25, fontSize: 14, lineHeight: 1.15 }}
+            >
+              初期
+              <br />
+              選択
+            </Button>
+          </Box>
+        </Box>
+        {/* 画面タイトル行（画面コード＋緑タイトル＋設定完了風表示） */}
+        <Box
+          sx={{
+            flexShrink: 0,
+            display: 'flex', alignItems: 'center', gap: 1.5,
+            px: 1.5, py: 0.5,
+            borderBottom: `1px solid ${TIMS.lineDim}`,
+          }}
+        >
+          <Typography
+            sx={{
+              fontFamily: '"DotGothic16","MS Gothic",monospace',
+              fontSize: 16, color: '#ffffff',
+            }}
+          >
+            {SCREEN_CODES[screenKey]}
+          </Typography>
+          <Typography sx={{ fontSize: 32, lineHeight: 1.25, color: TIMS.green }}>
+            {SCREEN_TITLES[screenKey]}
+          </Typography>
+          <Box sx={{ flex: 1 }} />
+          {!effectiveStep && (
+            <Typography
+              sx={{
+                px: 1, py: '2px', fontSize: 16,
+                backgroundColor: TIMS.cyan, color: '#04222e',
+              }}
+            >
+              {isDemo ? 'デモ' : pending > 0 ? `未送信${pending}` : online ? '設定完了' : 'オフライン'}
+            </Typography>
+          )}
+        </Box>
+        {/* 本文スクロール領域 */}
+        <Box sx={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          {effectiveStep ? renderSetup() : renderMain()}
+        </Box>
+        {renderBottomMenu()}
+      </Box>
     </Box>
   );
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      {effectiveStep ? renderSetup() : renderMain()}
+      {renderShell()}
 
       {checkoutOpen && user && eventId && (
         <CheckoutDialog
@@ -2989,6 +3063,7 @@ export default function App() {
             if (adjust) writeEntry(eventId, adjust);
             setCart({});
             setCheckoutOpen(false);
+            if (soundOn) confirmBeep();
             setSnackbar(`会計を記録しました（${yen(sale.total ?? 0)}）`);
           }}
         />
