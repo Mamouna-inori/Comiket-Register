@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, remainingStock } from './ledger';
+import { aggregate, remainingStock, settlementProgress } from './ledger';
 import { Item, LedgerEntry } from './types';
 
 const users = ['まもうな', 'Azusa'];
@@ -226,5 +226,63 @@ describe('支部間受け渡し（transfer）と支部間分離', () => {
     expect(kansai.drawerTotal).toBe(0);
     expect(yakiri.users['ミチザワ'].transferredIn).toBe(0);
     expect(yakiri.drawerTotal).toBe(0);
+  });
+});
+
+describe('settlementProgress（精算支払いの進捗）', () => {
+  const salesOnly: LedgerEntry[] = [
+    entry({
+      id: 's2', type: 'sale',
+      items: [
+        { itemId: 'a', name: '新刊', price: 600, qty: 1, recipient: 'まもうな' },
+        { itemId: 'b', name: '既刊', price: 400, qty: 1, recipient: 'Azusa' },
+      ],
+      total: 1000, received: { '1000': 1 }, change: {},
+    }),
+  ];
+
+  it('支払い前はレジ残金と未払い配分が残り、未完了', () => {
+    const p = settlementProgress(aggregate(salesOnly, users));
+    expect(p.drawerTotal).toBe(1000);
+    expect(p.unpaidTotal).toBe(1000);
+    expect(p.overpaidTotal).toBe(0);
+    expect(p.complete).toBe(false);
+  });
+
+  it('配分を出金で支払うとレジ残金・未払いが減り、全額で精算完了', () => {
+    const partial = settlementProgress(aggregate([
+      ...salesOnly,
+      entry({ id: 'w1', type: 'withdraw', target: 'まもうな', counts: { '500': 1, '100': 1 }, note: '精算支払い' }),
+    ], users));
+    expect(partial.drawerTotal).toBe(400);
+    expect(partial.unpaidTotal).toBe(400);
+    expect(partial.complete).toBe(false);
+
+    const done = settlementProgress(aggregate([
+      ...salesOnly,
+      entry({ id: 'w1', type: 'withdraw', target: 'まもうな', counts: { '500': 1, '100': 1 }, note: '精算支払い' }),
+      entry({ id: 'w2', type: 'withdraw', target: 'Azusa', counts: { '100': 4 }, note: '精算支払い' }),
+    ], users));
+    expect(done.drawerTotal).toBe(0);
+    expect(done.unpaidTotal).toBe(0);
+    expect(done.complete).toBe(true);
+  });
+
+  it('金種差額で多く渡すと渡し過ぎが残り、少なく渡した分は未払いに残る', () => {
+    // 1000円札1枚しかないレジで、まもうなに1000円全部渡した場合
+    const p = settlementProgress(aggregate([
+      ...salesOnly,
+      entry({ id: 'w1', type: 'withdraw', target: 'まもうな', counts: { '1000': 1 }, note: '精算支払い' }),
+    ], users));
+    expect(p.drawerTotal).toBe(0);
+    expect(p.unpaidTotal).toBe(400); // Azusa の未払い
+    expect(p.overpaidTotal).toBe(400); // まもうなの渡し過ぎ（後渡し対象）
+    expect(p.complete).toBe(false);
+  });
+
+  it('記録が無いイベントは精算完了扱いにしない', () => {
+    const p = settlementProgress(aggregate([], users));
+    expect(p.drawerTotal).toBe(0);
+    expect(p.complete).toBe(false);
   });
 });

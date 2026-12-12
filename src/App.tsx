@@ -73,7 +73,7 @@ import {
   yen,
 } from './lib/types';
 import { makeChange, settleAllocation } from './lib/money';
-import { Aggregate, aggregate, ledgerToCsv, remainingStock } from './lib/ledger';
+import { Aggregate, aggregate, ledgerToCsv, remainingStock, settlementProgress } from './lib/ledger';
 import {
   cancelEntry,
   getEventData,
@@ -227,9 +227,10 @@ function UserSelect(props: {
   value: string;
   onChange: (u: string) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
-    <FormControl fullWidth size="small">
+    <FormControl fullWidth size="small" disabled={props.disabled}>
       <InputLabel>{props.label}</InputLabel>
       <Select label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
         {(props.users.includes(props.value) ? props.users : [...props.users, props.value]).map((u) => (
@@ -581,12 +582,20 @@ function WithdrawDialog(props: {
   agg: Aggregate;
   onClose: () => void;
   onConfirm: (e: LedgerEntry) => void;
+  /** 精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
+  settlement?: { target: string; counts: Counts };
 }) {
-  const [target, setTarget] = useState(props.actor);
-  const [amount, setAmount] = useState(0);
-  const [manual, setManual] = useState(false);
-  const [manualCounts, setManualCounts] = useState<Counts>(emptyCounts());
+  const [target, setTarget] = useState(props.settlement?.target ?? props.actor);
+  const [amount, setAmount] = useState(
+    props.settlement ? countsTotal(props.settlement.counts) : 0,
+  );
+  const [manual, setManual] = useState(!!props.settlement);
+  const [manualCounts, setManualCounts] = useState<Counts>(
+    props.settlement ? normalizeCounts(props.settlement.counts) : emptyCounts(),
+  );
+  const [note, setNote] = useState(props.settlement ? '精算支払い' : '');
   const withdrawable = props.agg.users[target]?.withdrawable ?? 0;
+  const allocation = props.agg.users[target]?.allocation ?? 0;
   const suggestion = useMemo(
     () => (amount > 0 ? makeChange(amount, props.drawer) : null),
     [amount, props.drawer],
@@ -596,27 +605,48 @@ function WithdrawDialog(props: {
   const overCounts = DENOMINATIONS.some(
     (d) => (actual[String(d)] || 0) > (props.drawer[String(d)] || 0),
   );
+  // 精算支払いでは金種差額で配分額より多く渡すこともあるため上限チェックを外し、
+  // 差額は配分残高（未払い／渡し過ぎ）として残す
   const canConfirm =
-    amount > 0 && amount <= withdrawable && actualTotal === amount && !overCounts &&
+    amount > 0 && (props.settlement || amount <= withdrawable) &&
+    actualTotal === amount && !overCounts &&
     (suggestion !== null || manual);
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>途中出金</DialogTitle>
+      <DialogTitle>{props.settlement ? '配分の支払いを記録' : '途中出金'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <UserSelect users={props.users} value={target} onChange={setTarget} label="出金する人（対象ユーザー）" />
+          <UserSelect
+            users={props.users}
+            value={target}
+            onChange={setTarget}
+            label={props.settlement ? '配分を渡す人（対象ユーザー）' : '出金する人（対象ユーザー）'}
+            disabled={!!props.settlement}
+          />
           <Alert severity="info">
-            {target} の出金可能額（準備金＋売上−出金済み＋調整＋支部間受入−送出）: <b>{yen(withdrawable)}</b>
+            {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋支部間受入−送出）'}:{' '}
+            <b>{yen(props.settlement ? allocation : withdrawable)}</b>
           </Alert>
+          {props.settlement && amount !== allocation && (
+            <Alert severity="warning">
+              配分残高 {yen(allocation)} に対して {yen(amount)} を渡します。
+              差額 {yen(Math.abs(amount - allocation))} は
+              {amount < allocation
+                ? '未払いの配分残高として残ります（後で追加で渡せます）。'
+                : '渡し過ぎとして配分残高に残ります（後渡しで調整してください）。'}
+            </Alert>
+          )}
           <TextField
-            label="出金額（円）"
+            label={props.settlement ? '渡す額（円）' : '出金額（円）'}
             type="number"
             value={amount || ''}
             onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
             inputProps={{ min: 0 }}
           />
-          {amount > withdrawable && <Alert severity="error">出金可能額を超えています</Alert>}
-          {amount > 0 && amount <= withdrawable && suggestion !== null && !manual && (
+          {!props.settlement && amount > withdrawable && (
+            <Alert severity="error">出金可能額を超えています</Alert>
+          )}
+          {amount > 0 && (props.settlement || amount <= withdrawable) && suggestion !== null && !manual && (
             <>
               <Typography variant="subtitle2">金種の提案</Typography>
               <DenomChips counts={suggestion} />
@@ -631,18 +661,24 @@ function WithdrawDialog(props: {
                 checked={manual}
                 onChange={(e) => {
                   setManual(e.target.checked);
-                  if (e.target.checked) setManualCounts(suggestion ?? emptyCounts());
+                  if (e.target.checked) setManualCounts(suggestion ?? manualCounts);
                 }}
               />
             }
             label="金種を手動で指定"
           />
           {manual && (
-            <CountsEditor label="出す金種" value={manualCounts} onChange={setManualCounts} maxCounts={props.drawer} />
+            <CountsEditor
+              label={props.settlement ? '渡す金種（精算の提案が入っています）' : '出す金種'}
+              value={manualCounts}
+              onChange={(c) => { setManualCounts(c); setAmount(countsTotal(c)); }}
+              maxCounts={props.drawer}
+            />
           )}
           {manual && actualTotal !== amount && (
             <Alert severity="warning">金種の合計（{yen(actualTotal)}）が出金額と一致していません</Alert>
           )}
+          <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -653,11 +689,11 @@ function WithdrawDialog(props: {
           onClick={() =>
             props.onConfirm({
               id: newId(), type: 'withdraw', createdAt: Date.now(), actor: props.actor,
-              target, counts: normalizeCounts(actual),
+              target, counts: normalizeCounts(actual), note: note || undefined,
             })
           }
         >
-          {yen(amount)} を出金
+          {props.settlement ? `${yen(amount)} の支払いを記録` : `${yen(amount)} を出金`}
         </Button>
       </DialogActions>
     </Dialog>
@@ -738,16 +774,24 @@ function TransferDialog(props: {
   counterpartEvents: EventInfo[];
   onClose: () => void;
   onConfirm: (target: string, counts: Counts, toEvent: EventInfo, note: string) => void;
+  /** 精算画面から開く場合の初期値（対象ユーザー固定・提案金種入り） */
+  settlement?: { target: string; counts: Counts };
 }) {
   const [target, setTarget] = useState(
-    props.users.includes(props.actor) ? props.actor : props.users[0] ?? props.actor,
+    props.settlement?.target ??
+      (props.users.includes(props.actor) ? props.actor : props.users[0] ?? props.actor),
   );
-  const [amount, setAmount] = useState(0);
-  const [manual, setManual] = useState(false);
-  const [manualCounts, setManualCounts] = useState<Counts>(emptyCounts());
+  const [amount, setAmount] = useState(
+    props.settlement ? countsTotal(props.settlement.counts) : 0,
+  );
+  const [manual, setManual] = useState(!!props.settlement);
+  const [manualCounts, setManualCounts] = useState<Counts>(
+    props.settlement ? normalizeCounts(props.settlement.counts) : emptyCounts(),
+  );
   const [toEventId, setToEventId] = useState(props.counterpartEvents[0]?.id ?? '');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(props.settlement ? '精算支払い' : '');
   const withdrawable = props.agg.users[target]?.withdrawable ?? 0;
+  const allocation = props.agg.users[target]?.allocation ?? 0;
   const suggestion = useMemo(
     () => (amount > 0 ? makeChange(amount, props.drawer) : null),
     [amount, props.drawer],
@@ -758,12 +802,17 @@ function TransferDialog(props: {
     (d) => (actual[String(d)] || 0) > (props.drawer[String(d)] || 0),
   );
   const toEvent = props.counterpartEvents.find((e) => e.id === toEventId) ?? null;
+  // 精算支払いでは金種差額で配分額より多く渡すこともあるため上限チェックを外し、
+  // 差額は配分残高（未払い／渡し過ぎ）として残す
   const canConfirm =
-    amount > 0 && amount <= withdrawable && actualTotal === amount && !overCounts &&
+    amount > 0 && (props.settlement || amount <= withdrawable) &&
+    actualTotal === amount && !overCounts &&
     (suggestion !== null || manual) && toEvent !== null;
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
-      <DialogTitle>他支部へ受け渡し</DialogTitle>
+      <DialogTitle>
+        {props.settlement ? '配分を他支部へ受け渡し' : '他支部へ受け渡し'}
+      </DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Alert severity="info">
@@ -790,11 +839,26 @@ function TransferDialog(props: {
               </Select>
             </FormControl>
           )}
-          <UserSelect users={props.users} value={target} onChange={setTarget} label="配分を受け取る人（対象ユーザー）" />
+          <UserSelect
+            users={props.users}
+            value={target}
+            onChange={setTarget}
+            label="配分を受け取る人（対象ユーザー）"
+            disabled={!!props.settlement}
+          />
           <Alert severity="info">
-            {target} のこのイベントでの出金可能額（準備金＋売上−出金＋調整＋受入−送出）:{' '}
-            <b>{yen(withdrawable)}</b>
+            {target} のこのイベントでの{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金＋調整＋受入−送出）'}:{' '}
+            <b>{yen(props.settlement ? allocation : withdrawable)}</b>
           </Alert>
+          {props.settlement && amount !== allocation && (
+            <Alert severity="warning">
+              配分残高 {yen(allocation)} に対して {yen(amount)} を渡します。
+              差額 {yen(Math.abs(amount - allocation))} は
+              {amount < allocation
+                ? '未払いの配分残高としてこの支部に残ります（後で追加で渡せます）。'
+                : '渡し過ぎとして配分残高に残ります（後渡しで調整してください）。'}
+            </Alert>
+          )}
           <TextField
             label="受け渡し額（円）"
             type="number"
@@ -802,8 +866,10 @@ function TransferDialog(props: {
             onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
             inputProps={{ min: 0 }}
           />
-          {amount > withdrawable && <Alert severity="error">出金可能額を超えています</Alert>}
-          {amount > 0 && amount <= withdrawable && suggestion !== null && !manual && (
+          {!props.settlement && amount > withdrawable && (
+            <Alert severity="error">出金可能額を超えています</Alert>
+          )}
+          {amount > 0 && (props.settlement || amount <= withdrawable) && suggestion !== null && !manual && (
             <>
               <Typography variant="subtitle2">金種の提案</Typography>
               <DenomChips counts={suggestion} />
@@ -818,14 +884,19 @@ function TransferDialog(props: {
                 checked={manual}
                 onChange={(e) => {
                   setManual(e.target.checked);
-                  if (e.target.checked) setManualCounts(suggestion ?? emptyCounts());
+                  if (e.target.checked) setManualCounts(suggestion ?? manualCounts);
                 }}
               />
             }
             label="金種を手動で指定"
           />
           {manual && (
-            <CountsEditor label="渡す金種" value={manualCounts} onChange={setManualCounts} maxCounts={props.drawer} />
+            <CountsEditor
+              label={props.settlement ? '渡す金種（精算の提案が入っています）' : '渡す金種'}
+              value={manualCounts}
+              onChange={(c) => { setManualCounts(c); setAmount(countsTotal(c)); }}
+              maxCounts={props.drawer}
+            />
           )}
           {manual && actualTotal !== amount && (
             <Alert severity="warning">金種の合計（{yen(actualTotal)}）が受け渡し額と一致していません</Alert>
@@ -1001,6 +1072,12 @@ export default function App() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  // 精算画面からの配分支払い（本人へ出金／他支部へ受け渡し）
+  const [settlementPay, setSettlementPay] = useState<{
+    user: string;
+    counts: Counts;
+    method: 'withdraw' | 'transfer';
+  } | null>(null);
   const [itemDialog, setItemDialog] = useState<Item | 'new' | null>(null);
   const [eventDialogOpen, setEventDialogOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
@@ -1204,6 +1281,8 @@ export default function App() {
     return settleAllocation(targets, agg.drawer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(agg.drawer), JSON.stringify(agg.users), users.join(',')]);
+
+  const progress = settlementProgress(agg);
 
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
@@ -1734,32 +1813,83 @@ export default function App() {
 
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="h6" gutterBottom>精算 — レジ金 {yen(agg.drawerTotal)} の配分</Typography>
-              {settlement.exact ? (
-                <Alert severity="success" sx={{ mb: 2 }}>配分額どおりに金種を分けられます。</Alert>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+                <Chip label={`レジ残金 ${yen(progress.drawerTotal)}`} />
+                <Chip
+                  label={`未払い配分 ${yen(progress.unpaidTotal)}`}
+                  color={progress.unpaidTotal > 0 ? 'warning' : 'default'}
+                />
+                {progress.overpaidTotal > 0 && (
+                  <Chip label={`渡し過ぎ ${yen(progress.overpaidTotal)}`} color="error" />
+                )}
+              </Stack>
+              {progress.complete ? (
+                <Alert severity="success" sx={{ mb: 2 }}>
+                  精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
+                </Alert>
+              ) : settlement.exact ? (
+                <Alert severity="success" sx={{ mb: 2 }}>
+                  配分額どおりに金種を分けられます。各ユーザーの「支払いを記録」で
+                  実際に渡した分を記録すると、レジ残金が減っていきます。
+                </Alert>
               ) : (
                 <Alert severity="warning" sx={{ mb: 2 }}>
                   金種の都合でちょうど分けられないため、差額最小の配分を表示しています。
-                  後渡しで調整してください。
+                  実際に渡した額で支払いを記録すると、差額は配分残高
+                  （未払い／渡し過ぎ）として残ります。後渡しで調整してください。
                 </Alert>
               )}
               <Grid container spacing={1.5}>
-                {users.map((u) => (
-                  <Grid key={u} size={{ xs: 12, sm: 6 }}>
-                    <Card variant="outlined">
-                      <CardContent>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                          {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
-                          {(settlement.deviation[u] ?? 0) !== 0 && (
-                            <Typography component="span" variant="body2" color="warning.main">
-                              （配分額 {yen(agg.users[u]?.allocation ?? 0)} との差 {yen(settlement.deviation[u])}）
-                            </Typography>
-                          )}
-                        </Typography>
-                        <DenomChips counts={settlement.allocation[u] ?? emptyCounts()} />
-                      </CardContent>
-                    </Card>
-                  </Grid>
-                ))}
+                {users.map((u) => {
+                  const allocation = agg.users[u]?.allocation ?? 0;
+                  const proposed = settlement.allocation[u] ?? emptyCounts();
+                  return (
+                    <Grid key={u} size={{ xs: 12, sm: 6 }}>
+                      <Card variant="outlined">
+                        <CardContent>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                            {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
+                            {(settlement.deviation[u] ?? 0) !== 0 && (
+                              <Typography component="span" variant="body2" color="warning.main">
+                                （配分残高 {yen(allocation)} との差 {yen(settlement.deviation[u])}）
+                              </Typography>
+                            )}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary" gutterBottom>
+                            配分残高 {yen(allocation)}
+                            {allocation < 0 && '（渡し過ぎ）'}
+                            {allocation === 0 && '（支払い済み）'}
+                          </Typography>
+                          <DenomChips counts={proposed} />
+                          <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+                            <Button
+                              variant="contained"
+                              size="small"
+                              disabled={allocation <= 0}
+                              onClick={() =>
+                                setSettlementPay({ user: u, counts: proposed, method: 'withdraw' })
+                              }
+                            >
+                              支払いを記録
+                            </Button>
+                            {isYakiri && siblingMode && (
+                              <Button
+                                variant="outlined"
+                                size="small"
+                                disabled={allocation <= 0}
+                                onClick={() =>
+                                  setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
+                                }
+                              >
+                                他支部へ受け渡し
+                              </Button>
+                            )}
+                          </Stack>
+                        </CardContent>
+                      </Card>
+                    </Grid>
+                  );
+                })}
               </Grid>
               {isYakiri && siblingMode && (
                 <>
@@ -1993,6 +2123,54 @@ export default function App() {
               note: note || undefined,
             });
             setTransferOpen(false);
+            setSnackbar(
+              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[siblingMode].label}「${toEvent.name}」へ受け渡しました`,
+            );
+          }}
+        />
+      )}
+      {settlementPay?.method === 'withdraw' && user && eventId && (
+        <WithdrawDialog
+          users={dialogUsers}
+          actor={user}
+          drawer={agg.drawer}
+          agg={agg}
+          settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
+          onClose={() => setSettlementPay(null)}
+          onConfirm={(e) => {
+            writeEntry(eventId, e);
+            setSettlementPay(null);
+            setSnackbar(
+              `${settlementPay.user} への精算支払い ${yen(countsTotal(e.counts))} を記録しました`,
+            );
+          }}
+        />
+      )}
+      {settlementPay?.method === 'transfer' && user && eventId && mode && siblingMode && currentEvent && (
+        <TransferDialog
+          users={recipientUsers}
+          actor={user}
+          drawer={agg.drawer}
+          agg={agg}
+          fromLabel={MODES[mode].label}
+          toLabel={MODES[siblingMode].label}
+          counterpartEvents={siblingEventsState.events.filter((e) => !e.archived)}
+          settlement={{ target: settlementPay.user, counts: settlementPay.counts }}
+          onClose={() => setSettlementPay(null)}
+          onConfirm={(target, counts, toEvent, note) => {
+            writeTransferPair({
+              fromMode: mode,
+              fromEventId: eventId,
+              fromEventName: currentEvent.name,
+              toMode: siblingMode,
+              toEventId: toEvent.id,
+              toEventName: toEvent.name,
+              target,
+              actor: user,
+              counts,
+              note: note || undefined,
+            });
+            setSettlementPay(null);
             setSnackbar(
               `${target} の配分 ${yen(countsTotal(counts))} を${MODES[siblingMode].label}「${toEvent.name}」へ受け渡しました`,
             );

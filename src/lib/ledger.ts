@@ -150,6 +150,42 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
   };
 }
 
+export interface SettlementProgress {
+  /** レジ残金 */
+  drawerTotal: number;
+  /** 未払い配分合計（配分残高が正のユーザーの合計） */
+  unpaidTotal: number;
+  /** 渡し過ぎ合計（配分残高が負のユーザーの絶対値合計。金種差額で多く渡した場合） */
+  overpaidTotal: number;
+  /** レジ残金0かつ全ユーザーの配分残高0（記録が1件も無い場合は false） */
+  complete: boolean;
+}
+
+/**
+ * 精算の進捗。配分の支払い（出金／支部間送出）を記録するたびに
+ * レジ残金と未払い配分が減っていき、両方0で精算完了。
+ * 金種差額で多く渡した分は配分残高が負（渡し過ぎ）として残り、
+ * 少なく渡した分は未払いとして残る（調整で勝手に消さない）。
+ */
+export function settlementProgress(agg: Aggregate): SettlementProgress {
+  let unpaidTotal = 0;
+  let overpaidTotal = 0;
+  for (const u of Object.values(agg.users)) {
+    if (u.allocation > 0) unpaidTotal += u.allocation;
+    else if (u.allocation < 0) overpaidTotal += -u.allocation;
+  }
+  return {
+    drawerTotal: agg.drawerTotal,
+    unpaidTotal,
+    overpaidTotal,
+    complete:
+      agg.effective.length > 0 &&
+      agg.drawerTotal === 0 &&
+      unpaidTotal === 0 &&
+      overpaidTotal === 0,
+  };
+}
+
 /** 頒布物の残在庫（無制限は null） */
 export function remainingStock(item: Item, agg: Aggregate): number | null {
   if (item.stock === null) return null;
