@@ -3,12 +3,34 @@ export type Denomination = (typeof DENOMINATIONS)[number];
 /** 金種 -> 枚数。キーは文字列化した金種（Firebase のキー制約に合わせる） */
 export type Counts = Record<string, number>;
 
-export type ModeId = 'maku' | 'yakiri';
+export type ModeId = 'maku' | 'yakiri' | 'yakiri-kansai';
 
 export const MODES: Record<ModeId, { label: string; users: string[] }> = {
   maku: { label: 'まくｩｻｧゴハまもLaboのLED奇想録所', users: ['まもうな', 'Azusa', '方向幕量産者', 'TS583'] },
   yakiri: { label: '矢切ディスカッション統括部', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー'] },
+  // 関西支部はミチザワのみ初期登録。他の支部ユーザーはユーザー追加で足す
+  'yakiri-kansai': { label: '矢切ディスカッション関西支部', users: ['ミチザワ'] },
 };
+
+/**
+ * 矢切ディスカッションの支部グループ。統括部と関西支部は
+ * 頒布物一覧（共有カタログ）とユーザー「ミチザワ」を共有し、
+ * イベント・台帳・レジ金・精算は支部ごとに分離する。
+ */
+export const YAKIRI_MODES: ModeId[] = ['yakiri', 'yakiri-kansai'];
+
+/** 頒布物の共有カタログを使うモードか（統括部・関西支部） */
+export function usesSharedCatalog(mode: ModeId): boolean {
+  return YAKIRI_MODES.includes(mode);
+}
+
+/**
+ * 改名の参照伝播が及ぶモード群。矢切グループ内では受取人が他支部の
+ * ユーザーになり得るため、両支部の台帳・共有カタログまで伝播させる。
+ */
+export function siblingModes(mode: ModeId): ModeId[] {
+  return usesSharedCatalog(mode) ? [...YAKIRI_MODES] : [mode];
+}
 
 /** モードごとのユーザー（RTDB: register/modes/{mode}/users/{id}） */
 export interface UserInfo {
@@ -20,6 +42,11 @@ export interface UserInfo {
   updatedBy: string;
   /** 改名履歴（旧名）。他端末の保存済み選択を新名へ追随させるために使う */
   previousNames?: string[];
+  /**
+   * 支部間で同一人物として共有するユーザーのキー（ミチザワ）。
+   * 統括部・関西支部の両レコードに同じ値が入り、改名は両方へ伝播する。
+   */
+  sharedKey?: string;
 }
 
 export interface EventInfo {
@@ -51,7 +78,15 @@ export interface SaleLine {
   recipient: string;
 }
 
-export type EntryType = 'reserve' | 'sale' | 'withdraw' | 'adjust' | 'cancel';
+export type EntryType =
+  | 'reserve'
+  | 'sale'
+  | 'withdraw'
+  | 'adjust'
+  | 'cancel'
+  // 支部間受け渡し（統括部⇔関西支部）。送出・受入のペアで記録する
+  | 'transfer-out'
+  | 'transfer-in';
 
 export interface LedgerEntry {
   id: string;
@@ -75,6 +110,14 @@ export interface LedgerEntry {
   amount?: number;
   // cancel
   cancelsEntryId?: string;
+  // transfer-out / transfer-in: ペアを transferId で紐付ける。
+  // エントリIDは `${transferId}-out` / `${transferId}-in` と決定的にし、
+  // 取消時に相手側エントリを引かずにペア取消を書けるようにする。
+  // counts は受け渡す金種、target はその配分を受け取るユーザー。
+  transferId?: string;
+  counterpartMode?: ModeId;
+  counterpartEventId?: string;
+  counterpartEventName?: string;
 }
 
 export function emptyCounts(): Counts {

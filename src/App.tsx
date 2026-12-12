@@ -65,6 +65,8 @@ import {
   SaleLine,
   UserInfo,
   addCounts,
+  siblingModes,
+  usesSharedCatalog,
   countsTotal,
   emptyCounts,
   normalizeCounts,
@@ -73,6 +75,7 @@ import {
 import { makeChange, settleAllocation } from './lib/money';
 import { Aggregate, aggregate, ledgerToCsv, remainingStock } from './lib/ledger';
 import {
+  cancelEntry,
   getEventData,
   getEvents,
   getItemsOf,
@@ -87,9 +90,10 @@ import {
   writeEntry,
   writeEvent,
   writeItem,
+  writeTransferPair,
   writeUser,
 } from './lib/store';
-import { collectUserNames, validateUserName } from './lib/users';
+import { collectUserNames, unionNames, validateUserName } from './lib/users';
 
 const SELECTION_KEY = `comiket-register-selection-v1${isDemo ? '-demo' : ''}`;
 const DARK_KEY = 'comiket-register-dark-v1';
@@ -103,7 +107,13 @@ interface Selection {
 function loadSelection(): Selection {
   try {
     const raw = localStorage.getItem(SELECTION_KEY);
-    if (raw) return JSON.parse(raw) as Selection;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Selection;
+      if (parsed.mode !== null && !(parsed.mode in MODES)) {
+        return { mode: null, user: null, eventId: null };
+      }
+      return parsed;
+    }
   } catch { /* ignore */ }
   return { mode: null, user: null, eventId: null };
 }
@@ -289,12 +299,13 @@ function UserNameDialog(props: {
 
 function UserManageDialog(props: {
   users: UserInfo[];
+  existingNames: string[];
   onClose: () => void;
   onAdd: (name: string) => Promise<void>;
   onRename: (user: UserInfo, name: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<UserInfo | 'new' | null>(null);
-  const existingNames = props.users.map((u) => u.name);
+  const existingNames = props.existingNames;
   return (
     <>
       <Dialog open onClose={props.onClose} fullWidth maxWidth="xs">
@@ -349,11 +360,16 @@ const ENTRY_LABEL: Record<LedgerEntry['type'], string> = {
   withdraw: '途中出金',
   adjust: '調整',
   cancel: '取消',
+  'transfer-out': '支部間受け渡し（送出）',
+  'transfer-in': '支部間受け渡し（受入）',
 };
 
 function entryAmount(e: LedgerEntry): number {
   if (e.type === 'sale') return e.total ?? 0;
-  if (e.type === 'reserve' || e.type === 'withdraw') return countsTotal(e.counts);
+  if (
+    e.type === 'reserve' || e.type === 'withdraw' ||
+    e.type === 'transfer-out' || e.type === 'transfer-in'
+  ) return countsTotal(e.counts);
   if (e.type === 'adjust') return e.amount ?? countsTotal(e.deltaCounts);
   return 0;
 }
@@ -362,7 +378,12 @@ function entryDetail(e: LedgerEntry): string {
   if (e.type === 'sale') {
     return (e.items ?? []).map((l) => `${l.name}×${l.qty}`).join('、');
   }
-  if (e.type === 'cancel') return 'エントリを取り消し';
+  if (e.type === 'cancel') return e.note ?? 'エントリを取り消し';
+  if (e.type === 'transfer-out' || e.type === 'transfer-in') {
+    const counterpart = e.counterpartMode ? MODES[e.counterpartMode].label : '';
+    const dir = e.type === 'transfer-out' ? 'へ送出' : 'から受入';
+    return `${counterpart}「${e.counterpartEventName ?? ''}」${dir}${e.note ? ` / ${e.note}` : ''}`;
+  }
   return e.note ?? '';
 }
 
@@ -585,7 +606,7 @@ function WithdrawDialog(props: {
         <Stack spacing={2} sx={{ mt: 1 }}>
           <UserSelect users={props.users} value={target} onChange={setTarget} label="出金する人（対象ユーザー）" />
           <Alert severity="info">
-            {target} の出金可能額（準備金＋売上−出金済み＋調整）: <b>{yen(withdrawable)}</b>
+            {target} の出金可能額（準備金＋売上−出金済み＋調整＋支部間受入−送出）: <b>{yen(withdrawable)}</b>
           </Alert>
           <TextField
             label="出金額（円）"
@@ -706,6 +727,127 @@ function AdjustDialog(props: {
   );
 }
 
+
+function TransferDialog(props: {
+  users: string[];
+  actor: string;
+  drawer: Counts;
+  agg: Aggregate;
+  fromLabel: string;
+  toLabel: string;
+  counterpartEvents: EventInfo[];
+  onClose: () => void;
+  onConfirm: (target: string, counts: Counts, toEvent: EventInfo, note: string) => void;
+}) {
+  const [target, setTarget] = useState(
+    props.users.includes(props.actor) ? props.actor : props.users[0] ?? props.actor,
+  );
+  const [amount, setAmount] = useState(0);
+  const [manual, setManual] = useState(false);
+  const [manualCounts, setManualCounts] = useState<Counts>(emptyCounts());
+  const [toEventId, setToEventId] = useState(props.counterpartEvents[0]?.id ?? '');
+  const [note, setNote] = useState('');
+  const withdrawable = props.agg.users[target]?.withdrawable ?? 0;
+  const suggestion = useMemo(
+    () => (amount > 0 ? makeChange(amount, props.drawer) : null),
+    [amount, props.drawer],
+  );
+  const actual = manual ? manualCounts : suggestion ?? emptyCounts();
+  const actualTotal = countsTotal(actual);
+  const overCounts = DENOMINATIONS.some(
+    (d) => (actual[String(d)] || 0) > (props.drawer[String(d)] || 0),
+  );
+  const toEvent = props.counterpartEvents.find((e) => e.id === toEventId) ?? null;
+  const canConfirm =
+    amount > 0 && amount <= withdrawable && actualTotal === amount && !overCounts &&
+    (suggestion !== null || manual) && toEvent !== null;
+  return (
+    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
+      <DialogTitle>他支部へ受け渡し</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Alert severity="info">
+            {props.fromLabel}のこのイベントから、{props.toLabel}のイベントへ現金を渡します。
+            送出側では出金と同様に配分・レジ金が減り、受入側では準備金投入と同様に
+            対象ユーザーの配分・レジ金が増えます（両支部にペアで記録）。
+          </Alert>
+          {props.counterpartEvents.length === 0 ? (
+            <Alert severity="error">
+              {props.toLabel}にイベントがまだありません。先に{props.toLabel}モードで
+              イベントを作成してください（受け入れ先が無いため記録できません）。
+            </Alert>
+          ) : (
+            <FormControl fullWidth size="small">
+              <InputLabel>受け入れ先イベント（{props.toLabel}）</InputLabel>
+              <Select
+                label={`受け入れ先イベント（${props.toLabel}）`}
+                value={toEventId}
+                onChange={(e) => setToEventId(e.target.value)}
+              >
+                {props.counterpartEvents.map((ev) => (
+                  <MenuItem key={ev.id} value={ev.id}>{ev.name}（{ev.date}）</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
+          <UserSelect users={props.users} value={target} onChange={setTarget} label="配分を受け取る人（対象ユーザー）" />
+          <Alert severity="info">
+            {target} のこのイベントでの出金可能額（準備金＋売上−出金＋調整＋受入−送出）:{' '}
+            <b>{yen(withdrawable)}</b>
+          </Alert>
+          <TextField
+            label="受け渡し額（円）"
+            type="number"
+            value={amount || ''}
+            onChange={(e) => { setAmount(Math.max(0, Math.trunc(Number(e.target.value)) || 0)); setManual(false); }}
+            inputProps={{ min: 0 }}
+          />
+          {amount > withdrawable && <Alert severity="error">出金可能額を超えています</Alert>}
+          {amount > 0 && amount <= withdrawable && suggestion !== null && !manual && (
+            <>
+              <Typography variant="subtitle2">金種の提案</Typography>
+              <DenomChips counts={suggestion} />
+            </>
+          )}
+          {amount > 0 && suggestion === null && !manual && (
+            <Alert severity="error">レジ内の金種ではちょうど作れません。手動で指定してください。</Alert>
+          )}
+          <FormControlLabel
+            control={
+              <Switch
+                checked={manual}
+                onChange={(e) => {
+                  setManual(e.target.checked);
+                  if (e.target.checked) setManualCounts(suggestion ?? emptyCounts());
+                }}
+              />
+            }
+            label="金種を手動で指定"
+          />
+          {manual && (
+            <CountsEditor label="渡す金種" value={manualCounts} onChange={setManualCounts} maxCounts={props.drawer} />
+          )}
+          {manual && actualTotal !== amount && (
+            <Alert severity="warning">金種の合計（{yen(actualTotal)}）が受け渡し額と一致していません</Alert>
+          )}
+          {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
+          <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} size="small" />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>キャンセル</Button>
+        <Button
+          variant="contained"
+          disabled={!canConfirm}
+          onClick={() => toEvent && props.onConfirm(target, normalizeCounts(actual), toEvent, note)}
+        >
+          {yen(amount)} を受け渡す
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function ItemDialog(props: {
   users: string[];
   actor: string;
@@ -774,6 +916,7 @@ function ItemDialog(props: {
 
 function EventDialog(props: {
   events: EventInfo[];
+  sharedCatalog: boolean;
   onClose: () => void;
   onCreate: (name: string, date: string, copyFromId: string | null) => void;
 }) {
@@ -791,6 +934,13 @@ function EventDialog(props: {
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField label="イベント名（例: C109）" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
+          {props.sharedCatalog ? (
+            <Alert severity="info">
+              頒布物一覧は統括部と関西支部で共通（共有カタログ）のため、
+              イベント作成時のコピーは不要です。在庫の残数はこのイベントの
+              売上から別々に計算されます。
+            </Alert>
+          ) : (
           <FormControl fullWidth size="small">
             <InputLabel>頒布物をコピーする元イベント（任意）</InputLabel>
             <Select
@@ -804,7 +954,8 @@ function EventDialog(props: {
               ))}
             </Select>
           </FormControl>
-          {copyFrom && (
+          )}
+          {!props.sharedCatalog && copyFrom && (
             <Alert severity="info">
               {copyLoading ? '頒布物を読み込み中…' : `${copyCount}件の頒布物をコピーします（在庫数は登録値のまま）。`}
             </Alert>
@@ -849,6 +1000,7 @@ export default function App() {
   const [reserveOpen, setReserveOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [itemDialog, setItemDialog] = useState<Item | 'new' | null>(null);
   const [eventDialogOpen, setEventDialogOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<LedgerEntry | null>(null);
@@ -887,19 +1039,54 @@ export default function App() {
   };
 
   const { mode, user, eventId } = selection;
-  // 両モードを購読しておく（モード選択画面のユーザー表示と初期化のため）
-  const makuUsers = getUsers('maku');
-  const yakiriUsers = getUsers('yakiri');
-  const usersState =
-    mode === 'maku' ? makuUsers : mode === 'yakiri' ? yakiriUsers : { users: [], loaded: false };
+  // 全モードを購読しておく（モード選択画面のユーザー表示と初期化のため）
+  const usersByMode: Record<ModeId, ReturnType<typeof getUsers>> = {
+    maku: getUsers('maku'),
+    yakiri: getUsers('yakiri'),
+    'yakiri-kansai': getUsers('yakiri-kansai'),
+  };
+  const usersState = mode ? usersByMode[mode] : { users: [], loaded: false };
   const savedUserNames = usersState.users.map((u) => u.name);
+  const isYakiri = mode !== null && usesSharedCatalog(mode);
+  // 矢切グループの相手支部（統括部⇔関西支部）
+  const siblingMode: ModeId | null = isYakiri
+    ? siblingModes(mode).find((m) => m !== mode) ?? null
+    : null;
+  const siblingSavedNames = siblingMode
+    ? usersByMode[siblingMode].users.map((u) => u.name)
+    : [];
+  // ユーザー名の重複判定・受取人選択肢は矢切では両支部∪で行う
+  // （台帳・共有カタログは名前文字列参照のため、支部を跨いだ同名は混線する）
+  const branchUnionNames = isYakiri
+    ? unionNames(savedUserNames, siblingSavedNames)
+    : savedUserNames;
   const eventsState = mode ? getEvents(mode) : { events: [], loaded: false };
   const currentEvent = eventsState.events.find((e) => e.id === eventId) ?? null;
-  const eventData = eventId ? getEventData(eventId) : { items: [], entries: [], loaded: false };
+  const eventData = eventId
+    ? getEventData(eventId, mode ?? undefined)
+    : { items: [], entries: [], loaded: false };
+  // 相手支部のイベント別配分（未受け渡し残高の可視化用）
+  const siblingEventsState = siblingMode
+    ? getEvents(siblingMode)
+    : { events: [], loaded: false };
+  const siblingAggregates = siblingMode
+    ? siblingEventsState.events
+        .filter((e) => !e.archived)
+        .map((ev) => {
+          const data = getEventData(ev.id, siblingMode);
+          const names = collectUserNames(siblingSavedNames, data.items, data.entries);
+          return { event: ev, agg: aggregate(data.entries, names) };
+        })
+    : [];
+  const latestSibling = siblingAggregates[0] ?? null;
   // 集計・精算・各種選択肢は「保存済みユーザー ∪ 台帳/頒布物に現れる名前」で行い、
   // 改名伝播漏れや旧名エントリがあっても金額が消えないようにする
   const users = collectUserNames(savedUserNames, eventData.items, eventData.entries);
   const dialogUsers = user && !users.includes(user) ? [...users, user] : users;
+  // 頒布物の受取人・受け渡し対象は両支部∪から選べる
+  const recipientUsers = isYakiri
+    ? unionNames(branchUnionNames, dialogUsers)
+    : dialogUsers;
 
   // 他端末で自分が改名されていたら、保存済み選択を新名へ追随させる
   useEffect(() => {
@@ -986,11 +1173,11 @@ export default function App() {
       id: newId(), name, date, createdAt: Date.now(), createdBy: user,
     };
     writeEvent(mode, ev);
-    if (copyFromId) {
-      for (const item of getItemsOf(copyFromId).filter((i) => !i.archived)) {
+    if (copyFromId && !usesSharedCatalog(mode)) {
+      for (const item of getItemsOf(copyFromId, mode).filter((i) => !i.archived)) {
         writeItem(ev.id, {
           ...item, id: newId(), updatedAt: Date.now(), updatedBy: user,
-        });
+        }, mode);
       }
     }
     setSelection({ mode, user, eventId: ev.id });
@@ -1043,9 +1230,7 @@ export default function App() {
                   <CardContent>
                     <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{MODES[m].label}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {(m === 'maku' ? makuUsers : yakiriUsers).users
-                        .map((u) => u.name)
-                        .join('、')}
+                      {usersByMode[m].users.map((u) => u.name).join('、')}
                     </Typography>
                   </CardContent>
                 </CardActionArea>
@@ -1336,6 +1521,13 @@ export default function App() {
 
         {tab === 'items' && (
           <Stack spacing={2}>
+            {isYakiri && (
+              <Alert severity="info">
+                頒布物一覧は統括部と関西支部で共通です（どちらで登録・編集・アーカイブしても
+                他方に即反映）。在庫数の定義も共通で、残数はこのイベントの売上から
+                別々に計算されます。
+              </Alert>
+            )}
             <Stack direction="row" spacing={1} alignItems="center">
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setItemDialog('new')}>
                 頒布物を登録
@@ -1362,7 +1554,7 @@ export default function App() {
                             writeItem(eventId, {
                               ...item, archived: !item.archived,
                               updatedAt: Date.now(), updatedBy: user,
-                            });
+                            }, mode ?? undefined);
                             setSnackbar(item.archived ? 'アーカイブを解除しました' : 'アーカイブしました');
                           }}
                         >
@@ -1410,6 +1602,11 @@ export default function App() {
               <Button variant="contained" onClick={() => setReserveOpen(true)}>準備金・予備金を追加</Button>
               <Button variant="outlined" onClick={() => setWithdrawOpen(true)}>途中出金</Button>
               <Button variant="outlined" onClick={() => setAdjustOpen(true)}>調整（経費・過不足）</Button>
+              {isYakiri && siblingMode && (
+                <Button variant="outlined" color="secondary" onClick={() => setTransferOpen(true)}>
+                  他支部（{MODES[siblingMode].label}）へ受け渡し
+                </Button>
+              )}
             </Stack>
             <Grid container spacing={1.5}>
               {users.map((u) => {
@@ -1426,7 +1623,19 @@ export default function App() {
                         <Typography variant="body2" color="text.secondary">
                           出金済み {yen(s?.withdrawn ?? 0)} / 調整 {yen(s?.adjust ?? 0)}
                         </Typography>
+                        {((s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0) && (
+                          <Typography variant="body2" color="text.secondary">
+                            支部間受入 {yen(s?.transferredIn ?? 0)} / 送出 {yen(s?.transferredOut ?? 0)}
+                          </Typography>
+                        )}
                         <Typography variant="body2">出金可能 {yen(s?.withdrawable ?? 0)}</Typography>
+                        {latestSibling &&
+                          (latestSibling.agg.users[u]?.allocation ?? 0) !== 0 && (
+                            <Typography variant="body2" color="secondary">
+                              他支部「{latestSibling.event.name}」に残っている配分{' '}
+                              {yen(latestSibling.agg.users[u].allocation)}
+                            </Typography>
+                          )}
                       </CardContent>
                     </Card>
                   </Grid>
@@ -1500,7 +1709,11 @@ export default function App() {
                     <ListItem key={u} divider>
                       <ListItemText
                         primary={`${u}: 配分額 ${yen(s?.allocation ?? 0)}`}
-                        secondary={`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}`}
+                        secondary={`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
+                          (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
+                            ? ` + 支部間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
+                            : ''
+                        }`}
                       />
                     </ListItem>
                   );
@@ -1548,6 +1761,46 @@ export default function App() {
                   </Grid>
                 ))}
               </Grid>
+              {isYakiri && siblingMode && (
+                <>
+                  <Typography variant="subtitle2" sx={{ mt: 2 }} gutterBottom>
+                    他支部（{MODES[siblingMode].label}）に残っている配分
+                  </Typography>
+                  {siblingAggregates.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      他支部のイベントがまだありません。
+                    </Typography>
+                  ) : (
+                    siblingAggregates.map(({ event: ev, agg: sAgg }) => {
+                      const rows = Object.values(sAgg.users).filter(
+                        (x) => x.allocation !== 0,
+                      );
+                      return (
+                        <Box key={ev.id} sx={{ mb: 1 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                            {ev.name}（{ev.date}）
+                          </Typography>
+                          {rows.length === 0 ? (
+                            <Typography variant="body2" color="text.secondary">
+                              残っている配分はありません。
+                            </Typography>
+                          ) : (
+                            rows.map((x) => (
+                              <Typography key={x.user} variant="body2">
+                                {x.user}: {yen(x.allocation)}
+                              </Typography>
+                            ))
+                          )}
+                        </Box>
+                      );
+                    })
+                  )}
+                  <Typography variant="caption" color="text.secondary">
+                    あとで受け取る分は、受け渡し元のイベントで「他支部へ受け渡し」を
+                    記録するとこちらの配分に移ります。
+                  </Typography>
+                </>
+              )}
               {settlement.transfers.length > 0 && (
                 <>
                   <Typography variant="subtitle2" sx={{ mt: 2 }} gutterBottom>後渡し</Typography>
@@ -1644,12 +1897,12 @@ export default function App() {
       )}
       {itemDialog && user && eventId && (
         <ItemDialog
-          users={dialogUsers}
+          users={recipientUsers}
           actor={user}
           initial={itemDialog === 'new' ? null : itemDialog}
           onClose={() => setItemDialog(null)}
           onSave={(item) => {
-            writeItem(eventId, item);
+            writeItem(eventId, item, mode ?? undefined);
             setItemDialog(null);
             setSnackbar('頒布物を保存しました');
           }}
@@ -1658,6 +1911,7 @@ export default function App() {
       {eventDialogOpen && (
         <EventDialog
           events={eventsState.events.filter((e) => !e.archived)}
+          sharedCatalog={isYakiri}
           onClose={() => setEventDialogOpen(false)}
           onCreate={createEvent}
         />
@@ -1672,6 +1926,8 @@ export default function App() {
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
+              {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
+                ' 支部間受け渡しのため、相手支部のペア記録も同時に取り消されます。'}
             </Typography>
           </DialogContent>
           <DialogActions>
@@ -1680,12 +1936,9 @@ export default function App() {
               color="error"
               variant="contained"
               onClick={() => {
-                writeEntry(eventId, {
-                  id: newId(), type: 'cancel', createdAt: Date.now(), actor: user,
-                  cancelsEntryId: cancelTarget.id,
-                });
+                const paired = cancelEntry(eventId, cancelTarget, user);
                 setCancelTarget(null);
-                setSnackbar('取り消しました');
+                setSnackbar(paired ? 'ペア両方を取り消しました' : '取り消しました');
               }}
             >
               取り消す
@@ -1697,7 +1950,7 @@ export default function App() {
         <UserNameDialog
           title={userNameDialog.target ? '名前を変更' : 'ユーザーを追加'}
           initialName={userNameDialog.target?.name ?? ''}
-          existingNames={savedUserNames}
+          existingNames={branchUnionNames}
           excludeName={userNameDialog.target?.name}
           onClose={() => setUserNameDialog(null)}
           onSave={(name) =>
@@ -1710,9 +1963,40 @@ export default function App() {
       {userManageOpen && mode && (
         <UserManageDialog
           users={usersState.users}
+          existingNames={branchUnionNames}
           onClose={() => setUserManageOpen(false)}
           onAdd={(name) => addUser(name, false)}
           onRename={(u, name) => renameUser(u, name)}
+        />
+      )}
+      {transferOpen && user && eventId && mode && siblingMode && currentEvent && (
+        <TransferDialog
+          users={recipientUsers}
+          actor={user}
+          drawer={agg.drawer}
+          agg={agg}
+          fromLabel={MODES[mode].label}
+          toLabel={MODES[siblingMode].label}
+          counterpartEvents={siblingEventsState.events.filter((e) => !e.archived)}
+          onClose={() => setTransferOpen(false)}
+          onConfirm={(target, counts, toEvent, note) => {
+            writeTransferPair({
+              fromMode: mode,
+              fromEventId: eventId,
+              fromEventName: currentEvent.name,
+              toMode: siblingMode,
+              toEventId: toEvent.id,
+              toEventName: toEvent.name,
+              target,
+              actor: user,
+              counts,
+              note: note || undefined,
+            });
+            setTransferOpen(false);
+            setSnackbar(
+              `${target} の配分 ${yen(countsTotal(counts))} を${MODES[siblingMode].label}「${toEvent.name}」へ受け渡しました`,
+            );
+          }}
         />
       )}
       <Snackbar

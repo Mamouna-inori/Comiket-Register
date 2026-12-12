@@ -1,13 +1,25 @@
 import { initializeApp } from 'firebase/app';
 import { get, getDatabase, onValue, ref, set, type Database } from 'firebase/database';
-import { EventInfo, Item, LedgerEntry, ModeId, UserInfo } from './types';
 import {
-  normalizePreviousNames,
+  Counts,
+  EventInfo,
+  Item,
+  LedgerEntry,
+  MODES,
+  ModeId,
+  UserInfo,
+  normalizeCounts,
+  siblingModes,
+  usesSharedCatalog,
+} from './types';
+import {
+  ModeDataset,
+  SHARED_USER_KEY,
   normalizeUser,
-  renameInEntry,
-  renameInEvent,
-  renameInItem,
+  planUserRename,
   seedUsers,
+  seedUsersWithShared,
+  sharedKeyOf,
   sortUsers,
 } from './users';
 
@@ -55,7 +67,22 @@ interface DemoData {
   users: Record<ModeId, Record<string, UserInfo>>;
   events: Record<ModeId, Record<string, EventInfo>>;
   items: Record<string, Record<string, Item>>;
+  /** 統括部・関西支部で共有する頒布物カタログ */
+  sharedItems: Record<string, Item>;
   ledger: Record<string, Record<string, LedgerEntry>>;
+}
+
+function seedSharedItems(now: number): Record<string, Item> {
+  return {
+    'demo-shared-1': {
+      id: 'demo-shared-1', name: '矢切新刊（共有カタログ）', price: 1000, stock: 30,
+      recipient: 'ミチザワ', updatedAt: now, updatedBy: 'ミチザワ',
+    },
+    'demo-shared-2': {
+      id: 'demo-shared-2', name: '矢切既刊（共有カタログ）', price: 500, stock: 20,
+      recipient: 'P', updatedAt: now, updatedBy: 'P',
+    },
+  };
 }
 
 function seedDemo(): DemoData {
@@ -70,6 +97,13 @@ function seedDemo(): DemoData {
   const evYakiri: EventInfo = {
     id: 'demo-yakiri-1',
     name: 'C109（デモ）',
+    date: '2026-12-31',
+    createdAt: now,
+    createdBy: 'ミチザワ',
+  };
+  const evKansai: EventInfo = {
+    id: 'demo-yakiri-kansai-1',
+    name: '関西イベント（デモ）',
     date: '2026-12-31',
     createdAt: now,
     createdBy: 'ミチザワ',
@@ -107,16 +141,54 @@ function seedDemo(): DemoData {
       total: 2300, received: { '5000': 1 }, change: { '1000': 2, '500': 1, '100': 2 },
     },
   };
+  const yakiriLedger: Record<string, LedgerEntry> = {
+    'demo-yakiri-entry-1': {
+      id: 'demo-yakiri-entry-1', type: 'reserve', createdAt: now - 3600_000,
+      actor: 'ミチザワ', target: 'ミチザワ',
+      counts: { '1000': 5, '500': 10, '100': 20 }, note: '準備金（デモ）',
+    },
+    'demo-yakiri-entry-2': {
+      id: 'demo-yakiri-entry-2', type: 'sale', createdAt: now - 1800_000, actor: 'P',
+      items: [
+        { itemId: 'demo-shared-2', name: '矢切既刊（共有カタログ）', price: 500, qty: 2, recipient: 'P' },
+      ],
+      total: 1000, received: { '1000': 1 }, change: {},
+    },
+  };
+  const kansaiLedger: Record<string, LedgerEntry> = {
+    'demo-kansai-entry-1': {
+      id: 'demo-kansai-entry-1', type: 'reserve', createdAt: now - 3600_000,
+      actor: 'ミチザワ', target: 'ミチザワ',
+      counts: { '1000': 5, '500': 10, '100': 20 }, note: '準備金（デモ）',
+    },
+    'demo-kansai-entry-2': {
+      id: 'demo-kansai-entry-2', type: 'sale', createdAt: now - 900_000, actor: 'ミチザワ',
+      items: [
+        { itemId: 'demo-shared-1', name: '矢切新刊（共有カタログ）', price: 1000, qty: 3, recipient: 'ミチザワ' },
+      ],
+      total: 3000, received: { '5000': 1 }, change: { '1000': 2 },
+    },
+  };
   const seedRecord = (mode: ModeId) =>
     Object.fromEntries(seedUsers(mode).map((u) => [u.id, u]));
   return {
-    users: { maku: seedRecord('maku'), yakiri: seedRecord('yakiri') },
+    users: {
+      maku: seedRecord('maku'),
+      yakiri: seedRecord('yakiri'),
+      'yakiri-kansai': seedRecord('yakiri-kansai'),
+    },
     events: {
       maku: { [evMaku.id]: evMaku },
       yakiri: { [evYakiri.id]: evYakiri },
+      'yakiri-kansai': { [evKansai.id]: evKansai },
     },
-    items: { [evMaku.id]: items, [evYakiri.id]: {} },
-    ledger: { [evMaku.id]: ledger, [evYakiri.id]: {} },
+    items: { [evMaku.id]: items, [evYakiri.id]: {}, [evKansai.id]: {} },
+    sharedItems: seedSharedItems(now),
+    ledger: {
+      [evMaku.id]: ledger,
+      [evYakiri.id]: yakiriLedger,
+      [evKansai.id]: kansaiLedger,
+    },
   };
 }
 
@@ -127,13 +199,29 @@ function loadDemo(): DemoData {
     const raw = localStorage.getItem(DEMO_KEY);
     if (raw) {
       demoData = JSON.parse(raw) as DemoData;
-      // 旧デモデータ（users 無し）への移行
-      if (!demoData.users) {
-        const seedRecord = (mode: ModeId) =>
-          Object.fromEntries(seedUsers(mode).map((u) => [u.id, u]));
-        demoData.users = { maku: seedRecord('maku'), yakiri: seedRecord('yakiri') };
-        saveDemo();
+      // 旧デモデータへの移行（users / 関西支部 / 共有カタログの補完）
+      let migrated = false;
+      if (!demoData.users) demoData.users = {} as DemoData['users'];
+      if (!demoData.events) demoData.events = {} as DemoData['events'];
+      for (const mode of Object.keys(MODES) as ModeId[]) {
+        if (!demoData.users[mode]) {
+          demoData.users[mode] = Object.fromEntries(
+            seedUsers(mode).map((u) => [u.id, u]),
+          );
+          migrated = true;
+        }
+        if (!demoData.events[mode]) {
+          demoData.events[mode] = {};
+          migrated = true;
+        }
       }
+      if (!demoData.sharedItems) {
+        demoData.sharedItems = seedSharedItems(Date.now());
+        migrated = true;
+      }
+      if (!demoData.items) demoData.items = {};
+      if (!demoData.ledger) demoData.ledger = {};
+      if (migrated) saveDemo();
       return demoData;
     }
   } catch { /* ignore */ }
@@ -276,13 +364,61 @@ export interface EventDataState {
 // サブスクリプション状態（モジュール内に保持し、notify で再描画）
 const usersCache = new Map<ModeId, Record<string, UserInfo>>();
 const usersLoaded = new Set<ModeId>();
-const seededModes = new Set<ModeId>();
+const seededUserIds = new Set<string>();
 const eventsCache = new Map<ModeId, Record<string, EventInfo>>();
 const eventsLoaded = new Set<ModeId>();
 const itemsCache = new Map<string, Record<string, Item>>();
 const ledgerCache = new Map<string, Record<string, LedgerEntry>>();
-const dataLoaded = new Set<string>();
+const itemsLoaded = new Set<string>();
+const ledgerLoaded = new Set<string>();
 const activeSubs = new Set<string>();
+
+// 共有カタログ（統括部・関西支部共通の頒布物一覧）
+const SHARED_ITEMS_PATH = 'register/sharedItems/yakiri';
+let sharedItemsCache: Record<string, Item> = {};
+let sharedItemsLoaded = false;
+const migratedLegacyItems = new Set<string>();
+
+export function ensureSharedItemsSubscription() {
+  const key = 'sharedItems:yakiri';
+  if (activeSubs.has(key)) return;
+  activeSubs.add(key);
+  if (isDemo) {
+    sharedItemsLoaded = true;
+    return;
+  }
+  const cached = cacheGet<Record<string, Item>>(key);
+  if (cached) sharedItemsCache = cached;
+  onValue(ref(getDb(), SHARED_ITEMS_PATH), (snap) => {
+    const val = (snap.val() ?? {}) as Record<string, Item>;
+    sharedItemsCache = val;
+    sharedItemsLoaded = true;
+    cacheSet(key, val);
+    notify();
+  }, () => {
+    sharedItemsLoaded = true;
+    notify();
+  });
+}
+
+export function getSharedItems(): Item[] {
+  ensureSharedItemsSubscription();
+  const raw = isDemo
+    ? loadDemo().sharedItems
+    : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
+  return Object.values(raw).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+}
+
+export function writeSharedItem(item: Item) {
+  if (isDemo) {
+    const d = loadDemo();
+    d.sharedItems[item.id] = item;
+    saveDemo();
+    notify();
+    return;
+  }
+  enqueue(`${SHARED_ITEMS_PATH}/${item.id}`, item);
+}
 
 export function ensureEventsSubscription(mode: ModeId) {
   const key = `events:${mode}`;
@@ -307,6 +443,25 @@ export function ensureEventsSubscription(mode: ModeId) {
   });
 }
 
+/** 他支部で共有ユーザー（ミチザワ）が改名済みなら、その現在のレコードを返す */
+function siblingSharedCurrent(mode: ModeId): UserInfo | null {
+  for (const m of siblingModes(mode)) {
+    if (m === mode) continue;
+    const fromCache = Object.values(usersCache.get(m) ?? {}).find(
+      (u) => sharedKeyOf(m, u) === SHARED_USER_KEY,
+    );
+    if (fromCache) return fromCache;
+    // 未送信の改名書き込みも拾う
+    for (const pw of pending) {
+      if (pw.path.startsWith(`register/modes/${m}/users/`)) {
+        const u = pw.value as UserInfo;
+        if (u && sharedKeyOf(m, u) === SHARED_USER_KEY) return u;
+      }
+    }
+  }
+  return null;
+}
+
 export function ensureUsersSubscription(mode: ModeId) {
   const key = `users:${mode}`;
   if (activeSubs.has(key)) return;
@@ -319,19 +474,18 @@ export function ensureUsersSubscription(mode: ModeId) {
   if (cached) usersCache.set(mode, cached);
   onValue(ref(getDb(), `register/modes/${mode}/users`), (snap) => {
     const val = (snap.val() ?? {}) as Record<string, UserInfo>;
-    if (Object.keys(val).length === 0) {
-      // users ノードが無い既存DB向け初期化。決定的ID・同内容なので
-      // 複数端末が同時に書いても冪等。サーバー確認後にだけ書くことで、
-      // オフライン端末の古い初期値が改名を上書きする事故を避ける。
-      if (!seededModes.has(mode)) {
-        seededModes.add(mode);
-        for (const u of seedUsers(mode)) {
-          enqueue(`register/modes/${mode}/users/${u.id}`, u);
-        }
+    usersCache.set(mode, val);
+    cacheSet(key, val);
+    // 不足している初期ユーザーを決定的IDで補う（同時初期化でも冪等）。
+    // 共有ユーザーは他支部で改名済みなら新名で初期化し、旧名を復活させない。
+    // サーバー確認後にだけ書くことで、オフライン端末の古い初期値による
+    // 改名上書きを避ける（初期IDのレコードが既にあれば書かない）。
+    for (const u of seedUsersWithShared(mode, siblingSharedCurrent(mode))) {
+      const seedKey = `${mode}/${u.id}`;
+      if (!val[u.id] && !seededUserIds.has(seedKey)) {
+        seededUserIds.add(seedKey);
+        enqueue(`register/modes/${mode}/users/${u.id}`, u);
       }
-    } else {
-      usersCache.set(mode, val);
-      cacheSet(key, val);
     }
     usersLoaded.add(mode);
     notify();
@@ -344,17 +498,18 @@ export function ensureUsersSubscription(mode: ModeId) {
 export function getUsers(mode: ModeId): UsersState {
   ensureUsersSubscription(mode);
   const raw = isDemo
-    ? loadDemo().users[mode]
+    ? loadDemo().users[mode] ?? {}
     : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
   let users = sortUsers(Object.values(raw).map(normalizeUser));
   // オフライン初回起動・初期化送信前でも選択画面が使えるようデフォルトを表示
-  if (users.length === 0) users = seedUsers(mode);
+  if (users.length === 0) users = seedUsersWithShared(mode, siblingSharedCurrent(mode));
   return { users, loaded: isDemo || usersLoaded.has(mode) };
 }
 
 export function writeUser(mode: ModeId, user: UserInfo) {
   if (isDemo) {
     const d = loadDemo();
+    if (!d.users[mode]) d.users[mode] = {};
     d.users[mode][user.id] = user;
     saveDemo();
     notify();
@@ -405,20 +560,79 @@ async function fetchEventDataFresh(
       const ledger = (ledgerSnap.val() ?? {}) as Record<string, LedgerEntry>;
       itemsCache.set(eventId, items);
       ledgerCache.set(eventId, ledger);
+      itemsLoaded.add(eventId);
+      ledgerLoaded.add(eventId);
       cacheSet(`items:${eventId}`, items);
       cacheSet(`ledger:${eventId}`, ledger);
     } catch {
       // オフライン・タイムアウト時はキャッシュ＋未送信キューで伝播する
     }
   }
-  const data = getEventData(eventId);
-  return { items: data.items, entries: data.entries };
+  // イベント別頒布物（maku 用／矢切の旧形式レガシー分）と台帳を返す
+  const rawItems = isDemo
+    ? loadDemo().items[eventId] ?? {}
+    : mergePending(itemsCache.get(eventId) ?? {}, `register/items/${eventId}/`);
+  const rawLedger = isDemo
+    ? loadDemo().ledger[eventId] ?? {}
+    : mergePending(ledgerCache.get(eventId) ?? {}, `register/ledger/${eventId}/`);
+  return {
+    items: Object.values(rawItems),
+    entries: Object.values(rawLedger).sort((a, b) => a.createdAt - b.createdAt),
+  };
+}
+
+/** モードのユーザー一覧を可能な限り最新で取得する（改名の相手支部確認用） */
+async function fetchUsersFresh(mode: ModeId): Promise<UserInfo[]> {
+  ensureUsersSubscription(mode);
+  if (!isDemo) {
+    try {
+      const snap = await Promise.race([
+        get(ref(getDb(), `register/modes/${mode}/users`)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('timeout')), 4000),
+        ),
+      ]);
+      const val = (snap.val() ?? {}) as Record<string, UserInfo>;
+      if (Object.keys(val).length > 0) {
+        usersCache.set(mode, val);
+        cacheSet(`users:${mode}`, val);
+      }
+      usersLoaded.add(mode);
+    } catch {
+      // オフライン・タイムアウト時はキャッシュ＋未送信キューで判定する
+    }
+  }
+  return getUsers(mode).users;
+}
+
+/** 共有カタログを可能な限り最新で取得する */
+async function fetchSharedItemsFresh(): Promise<Item[]> {
+  ensureSharedItemsSubscription();
+  if (!isDemo) {
+    try {
+      const snap = await Promise.race([
+        get(ref(getDb(), SHARED_ITEMS_PATH)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('timeout')), 4000),
+        ),
+      ]);
+      const val = (snap.val() ?? {}) as Record<string, Item>;
+      sharedItemsCache = val;
+      sharedItemsLoaded = true;
+      cacheSet('sharedItems:yakiri', val);
+    } catch {
+      // オフライン・タイムアウト時はキャッシュ＋未送信キューで伝播する
+    }
+  }
+  return getSharedItems();
 }
 
 /**
- * ユーザー改名。ユーザー本体を書き換えたうえで、そのモードの全イベントについて
- * 頒布物・台帳エントリ・イベント作成者内の旧名参照を新名へ書き換える書き込みを
- * キューに積む。戻り値は書き換えたレコード数（ユーザー本体を除く）。
+ * ユーザー改名。ユーザー本体を書き換えたうえで、siblingModes 全体について
+ * 頒布物（共有カタログ含む）・台帳エントリ・イベント作成者内の旧名参照を
+ * 新名へ書き換える書き込みをキューに積む。共有ユーザー（ミチザワ）は
+ * 両支部のユーザーレコードも書き換える。
+ * 戻り値は書き換えたレコード数（ユーザー本体を除く）。
  */
 export async function renameUser(
   mode: ModeId,
@@ -426,72 +640,61 @@ export async function renameUser(
   newName: string,
   actor: string,
 ): Promise<{ rewritten: number }> {
-  const oldName = target.name;
-  if (oldName === newName) return { rewritten: 0 };
-  const previousNames = [
-    ...new Set([...normalizePreviousNames(target.previousNames), oldName]),
-  ].filter((n) => n !== newName);
-  writeUser(mode, {
-    ...target,
-    name: newName,
-    previousNames,
-    updatedAt: Date.now(),
-    updatedBy: actor,
+  if (target.name === newName) return { rewritten: 0 };
+  const datasets: ModeDataset[] = [];
+  for (const m of siblingModes(mode)) {
+    const users = await fetchUsersFresh(m);
+    const events = await fetchEventsFresh(m);
+    const itemsByEvent: Record<string, Item[]> = {};
+    const entriesByEvent: Record<string, LedgerEntry[]> = {};
+    for (const ev of events) {
+      const data = await fetchEventDataFresh(ev.id);
+      itemsByEvent[ev.id] = data.items;
+      entriesByEvent[ev.id] = data.entries;
+    }
+    datasets.push({ mode: m, users, events, itemsByEvent, entriesByEvent });
+  }
+  const sharedItems = usesSharedCatalog(mode) ? await fetchSharedItemsFresh() : [];
+  const plan = planUserRename({
+    mode,
+    target,
+    newName,
+    actor,
+    now: Date.now(),
+    datasets,
+    sharedItems,
   });
 
-  let rewritten = 0;
-  const events = await fetchEventsFresh(mode);
   if (isDemo) {
     const d = loadDemo();
-    for (const ev of events) {
-      const renamedEvent = renameInEvent(ev, oldName, newName);
-      if (renamedEvent) {
-        d.events[mode][ev.id] = renamedEvent;
-        rewritten++;
-      }
-      for (const item of Object.values(d.items[ev.id] ?? {})) {
-        const renamed = renameInItem(item, oldName, newName);
-        if (renamed) {
-          d.items[ev.id][item.id] = renamed;
-          rewritten++;
-        }
-      }
-      for (const entry of Object.values(d.ledger[ev.id] ?? {})) {
-        const renamed = renameInEntry(entry, oldName, newName);
-        if (renamed) {
-          d.ledger[ev.id][entry.id] = renamed;
-          rewritten++;
-        }
-      }
+    for (const w of plan.userWrites) {
+      if (!d.users[w.mode]) d.users[w.mode] = {};
+      d.users[w.mode][w.user.id] = w.user;
+    }
+    for (const w of plan.eventWrites) {
+      if (!d.events[w.mode]) d.events[w.mode] = {};
+      d.events[w.mode][w.event.id] = w.event;
+    }
+    for (const w of plan.itemWrites) {
+      if (!d.items[w.eventId]) d.items[w.eventId] = {};
+      d.items[w.eventId][w.item.id] = w.item;
+    }
+    for (const item of plan.sharedItemWrites) d.sharedItems[item.id] = item;
+    for (const w of plan.entryWrites) {
+      if (!d.ledger[w.eventId]) d.ledger[w.eventId] = {};
+      d.ledger[w.eventId][w.entry.id] = w.entry;
     }
     saveDemo();
     notify();
-    return { rewritten };
+    return { rewritten: plan.rewritten };
   }
 
-  for (const ev of events) {
-    const renamedEvent = renameInEvent(ev, oldName, newName);
-    if (renamedEvent) {
-      writeEvent(mode, renamedEvent);
-      rewritten++;
-    }
-    const { items, entries } = await fetchEventDataFresh(ev.id);
-    for (const item of items) {
-      const renamed = renameInItem(item, oldName, newName);
-      if (renamed) {
-        writeItem(ev.id, renamed);
-        rewritten++;
-      }
-    }
-    for (const entry of entries) {
-      const renamed = renameInEntry(entry, oldName, newName);
-      if (renamed) {
-        writeEntry(ev.id, renamed);
-        rewritten++;
-      }
-    }
-  }
-  return { rewritten };
+  for (const w of plan.userWrites) writeUser(w.mode, w.user);
+  for (const w of plan.eventWrites) writeEvent(w.mode, w.event);
+  for (const w of plan.itemWrites) enqueue(`register/items/${w.eventId}/${w.item.id}`, w.item);
+  for (const item of plan.sharedItemWrites) writeSharedItem(item);
+  for (const w of plan.entryWrites) writeEntry(w.eventId, w.entry);
+  return { rewritten: plan.rewritten };
 }
 
 export function getEvents(mode: ModeId): EventsState {
@@ -508,7 +711,8 @@ export function ensureEventDataSubscription(eventId: string) {
   if (activeSubs.has(key)) return;
   activeSubs.add(key);
   if (isDemo) {
-    dataLoaded.add(eventId);
+    itemsLoaded.add(eventId);
+    ledgerLoaded.add(eventId);
     return;
   }
   const cachedItems = cacheGet<Record<string, Item>>(`items:${eventId}`);
@@ -518,37 +722,68 @@ export function ensureEventDataSubscription(eventId: string) {
   onValue(ref(getDb(), `register/items/${eventId}`), (snap) => {
     const val = (snap.val() ?? {}) as Record<string, Item>;
     itemsCache.set(eventId, val);
-    dataLoaded.add(eventId);
+    itemsLoaded.add(eventId);
     cacheSet(`items:${eventId}`, val);
     notify();
-  }, () => { dataLoaded.add(eventId); notify(); });
+  }, () => { itemsLoaded.add(eventId); notify(); });
   onValue(ref(getDb(), `register/ledger/${eventId}`), (snap) => {
     const val = (snap.val() ?? {}) as Record<string, LedgerEntry>;
     ledgerCache.set(eventId, val);
-    dataLoaded.add(eventId);
+    ledgerLoaded.add(eventId);
     cacheSet(`ledger:${eventId}`, val);
     notify();
-  }, () => { dataLoaded.add(eventId); notify(); });
+  }, () => { ledgerLoaded.add(eventId); notify(); });
 }
 
-export function getEventData(eventId: string): EventDataState {
+/**
+ * イベントの頒布物・台帳を取得する。
+ * 矢切グループ（統括部・関西支部）の頒布物は共有カタログが正で、
+ * イベント別に残っている旧形式の頒布物があれば表示に混ぜつつ
+ * カタログへ移行する（在庫残数はこのイベントの台帳から別々に計算される）。
+ */
+export function getEventData(eventId: string, mode?: ModeId): EventDataState {
   ensureEventDataSubscription(eventId);
+  const shared = mode !== undefined && usesSharedCatalog(mode);
+  if (shared) ensureSharedItemsSubscription();
   const rawItems = isDemo
     ? loadDemo().items[eventId] ?? {}
     : mergePending(itemsCache.get(eventId) ?? {}, `register/items/${eventId}/`);
   const rawLedger = isDemo
     ? loadDemo().ledger[eventId] ?? {}
     : mergePending(ledgerCache.get(eventId) ?? {}, `register/ledger/${eventId}/`);
+
+  let items: Item[];
+  if (shared) {
+    const catalog = getSharedItems();
+    const catalogIds = new Set(catalog.map((i) => i.id));
+    const legacyOnly = Object.values(rawItems).filter((i) => !catalogIds.has(i.id));
+    // 旧形式の頒布物を共有カタログへ移行（レンダー中の書き込みを避けて遅延実行）
+    for (const item of legacyOnly) {
+      const migKey = `${eventId}/${item.id}@${item.updatedAt}`;
+      if (!migratedLegacyItems.has(migKey)) {
+        migratedLegacyItems.add(migKey);
+        setTimeout(() => writeSharedItem(item), 0);
+      }
+    }
+    items = [...catalog, ...legacyOnly].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  } else {
+    items = Object.values(rawItems).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  }
+
   return {
-    items: Object.values(rawItems).sort((a, b) => a.name.localeCompare(b.name, 'ja')),
+    items,
     entries: Object.values(rawLedger).sort((a, b) => a.createdAt - b.createdAt),
-    loaded: isDemo || dataLoaded.has(eventId),
+    loaded:
+      isDemo ||
+      (ledgerLoaded.has(eventId) &&
+        (shared ? sharedItemsLoaded : itemsLoaded.has(eventId))),
   };
 }
 
 export function writeEvent(mode: ModeId, event: EventInfo) {
   if (isDemo) {
     const d = loadDemo();
+    if (!d.events[mode]) d.events[mode] = {};
     d.events[mode][event.id] = event;
     saveDemo();
     notify();
@@ -557,7 +792,12 @@ export function writeEvent(mode: ModeId, event: EventInfo) {
   enqueue(`register/modes/${mode}/events/${event.id}`, event);
 }
 
-export function writeItem(eventId: string, item: Item) {
+/** 頒布物の保存。矢切グループでは共有カタログへ書く（両支部に即反映） */
+export function writeItem(eventId: string, item: Item, mode?: ModeId) {
+  if (mode !== undefined && usesSharedCatalog(mode)) {
+    writeSharedItem(item);
+    return;
+  }
   if (isDemo) {
     const d = loadDemo();
     if (!d.items[eventId]) d.items[eventId] = {};
@@ -582,6 +822,89 @@ export function writeEntry(eventId: string, entry: LedgerEntry) {
 }
 
 /** 頒布物コピー用: 別イベントの頒布物を取得（購読してキャッシュ経由で読む） */
-export function getItemsOf(eventId: string): Item[] {
-  return getEventData(eventId).items;
+export function getItemsOf(eventId: string, mode?: ModeId): Item[] {
+  return getEventData(eventId, mode).items;
+}
+
+// ---------- 支部間受け渡し（統括部⇔関西支部） ----------
+
+/**
+ * 支部間受け渡しをペアの台帳エントリとして両支部に書く。
+ * 送出側は transfer-out（出金と同等に配分・レジ金を減らす）、
+ * 受入側は transfer-in（準備金投入と同等に配分・レジ金を増やす）。
+ * エントリIDは transferId から決定的に作るため再送しても冪等。
+ */
+export function writeTransferPair(args: {
+  fromMode: ModeId;
+  fromEventId: string;
+  fromEventName: string;
+  toMode: ModeId;
+  toEventId: string;
+  toEventName: string;
+  /** その配分を受け取るユーザー */
+  target: string;
+  actor: string;
+  counts: Counts;
+  note?: string;
+}): string {
+  const transferId = newId();
+  const now = Date.now();
+  const counts = normalizeCounts(args.counts);
+  writeEntry(args.fromEventId, {
+    id: `${transferId}-out`,
+    type: 'transfer-out',
+    createdAt: now,
+    actor: args.actor,
+    target: args.target,
+    counts,
+    note: args.note,
+    transferId,
+    counterpartMode: args.toMode,
+    counterpartEventId: args.toEventId,
+    counterpartEventName: args.toEventName,
+  });
+  writeEntry(args.toEventId, {
+    id: `${transferId}-in`,
+    type: 'transfer-in',
+    createdAt: now,
+    actor: args.actor,
+    target: args.target,
+    counts,
+    note: args.note,
+    transferId,
+    counterpartMode: args.fromMode,
+    counterpartEventId: args.fromEventId,
+    counterpartEventName: args.fromEventName,
+  });
+  return transferId;
+}
+
+/**
+ * 台帳エントリの取消（逆仕訳）。支部間受け渡しの場合は相手側イベントにも
+ * 取消を書いてペア両方を同時に取り消す（片側だけ残さない）。
+ * 相手側エントリIDは transferId から決定的に分かるため、相手側の
+ * データを読み込んでいなくても取消を書ける。
+ */
+export function cancelEntry(eventId: string, entry: LedgerEntry, actor: string): boolean {
+  writeEntry(eventId, {
+    id: newId(), type: 'cancel', createdAt: Date.now(), actor,
+    cancelsEntryId: entry.id,
+  });
+  if (
+    entry.transferId &&
+    entry.counterpartEventId &&
+    (entry.type === 'transfer-out' || entry.type === 'transfer-in')
+  ) {
+    const counterpartEntryId =
+      entry.type === 'transfer-out'
+        ? `${entry.transferId}-in`
+        : `${entry.transferId}-out`;
+    writeEntry(entry.counterpartEventId, {
+      id: newId(), type: 'cancel', createdAt: Date.now(), actor,
+      cancelsEntryId: counterpartEntryId,
+      note: '支部間受け渡しのペア取消',
+    });
+    return true;
+  }
+  return false;
 }

@@ -108,3 +108,123 @@ describe('aggregate', () => {
     expect(remainingStock({ ...item, stock: null }, agg)).toBeNull();
   });
 });
+
+describe('支部間受け渡し（transfer）と支部間分離', () => {
+  const branchUsers = ['ミチザワ', 'P'];
+  // 共有カタログの頒布物（統括部・関西支部で同一レコード）
+  const sharedItem: Item = {
+    id: 'shared-1', name: '矢切新刊', price: 1000, stock: 30, recipient: 'ミチザワ',
+    updatedAt: 0, updatedBy: 'ミチザワ',
+  };
+
+  it('関西支部の売上は統括部のレジ金・配分に混ざらず、残在庫もイベント別に計算される', () => {
+    const kansaiEntries: LedgerEntry[] = [
+      entry({
+        id: 'k1', type: 'reserve', actor: 'ミチザワ', target: 'ミチザワ',
+        counts: { '1000': 5 },
+      }),
+      entry({
+        id: 'k2', type: 'sale', actor: 'ミチザワ',
+        items: [{ itemId: 'shared-1', name: '矢切新刊', price: 1000, qty: 3, recipient: 'ミチザワ' }],
+        total: 3000, received: { '5000': 1 }, change: { '1000': 2 },
+      }),
+    ];
+    const yakiriEntries: LedgerEntry[] = [
+      entry({
+        id: 'y1', type: 'sale', actor: 'P',
+        items: [{ itemId: 'shared-1', name: '矢切新刊', price: 1000, qty: 1, recipient: 'ミチザワ' }],
+        total: 1000, received: { '1000': 1 }, change: {},
+      }),
+    ];
+    const kansai = aggregate(kansaiEntries, branchUsers);
+    const yakiri = aggregate(yakiriEntries, branchUsers);
+    expect(kansai.drawerTotal).toBe(8000);
+    expect(kansai.users['ミチザワ'].allocation).toBe(8000);
+    expect(yakiri.drawerTotal).toBe(1000);
+    expect(yakiri.users['ミチザワ'].allocation).toBe(1000);
+    // 在庫総数は共通（30）だが残数は各イベントの売上から別々に引く
+    expect(remainingStock(sharedItem, kansai)).toBe(27);
+    expect(remainingStock(sharedItem, yakiri)).toBe(29);
+  });
+
+  it('transfer-out は出金同等、transfer-in は準備金投入同等に配分・レジ金を動かす', () => {
+    // 関西支部で売れたミチザワの配分3000円を統括部へ受け渡す
+    const kansaiEntries: LedgerEntry[] = [
+      entry({
+        id: 'k1', type: 'sale', actor: 'ミチザワ',
+        items: [{ itemId: 'shared-1', name: '矢切新刊', price: 1000, qty: 3, recipient: 'ミチザワ' }],
+        total: 3000, received: { '1000': 3 }, change: {},
+      }),
+      entry({
+        id: 't1-out', type: 'transfer-out', actor: 'ミチザワ', target: 'ミチザワ',
+        counts: { '1000': 3 }, transferId: 't1',
+        counterpartMode: 'yakiri', counterpartEventId: 'ev-yakiri',
+        counterpartEventName: 'C109',
+      }),
+    ];
+    const yakiriEntries: LedgerEntry[] = [
+      entry({
+        id: 't1-in', type: 'transfer-in', actor: 'ミチザワ', target: 'ミチザワ',
+        counts: { '1000': 3 }, transferId: 't1',
+        counterpartMode: 'yakiri-kansai', counterpartEventId: 'ev-kansai',
+        counterpartEventName: '関西イベント',
+      }),
+    ];
+    const kansai = aggregate(kansaiEntries, branchUsers);
+    expect(kansai.users['ミチザワ'].sales).toBe(3000);
+    expect(kansai.users['ミチザワ'].transferredOut).toBe(3000);
+    expect(kansai.users['ミチザワ'].allocation).toBe(0);
+    expect(kansai.users['ミチザワ'].withdrawable).toBe(0);
+    expect(kansai.drawerTotal).toBe(0);
+    expect(kansai.drawer['1000']).toBe(0);
+
+    const yakiri = aggregate(yakiriEntries, branchUsers);
+    expect(yakiri.users['ミチザワ'].transferredIn).toBe(3000);
+    expect(yakiri.users['ミチザワ'].allocation).toBe(3000);
+    expect(yakiri.users['ミチザワ'].withdrawable).toBe(3000);
+    expect(yakiri.drawerTotal).toBe(3000);
+    // 不変条件は各支部で成立
+    expect(yakiri.users['ミチザワ'].allocation + yakiri.users['P'].allocation)
+      .toBe(yakiri.drawerTotal);
+  });
+
+  it('他支部ユーザーが受取人の売上も集計・精算に出る', () => {
+    // 関西支部で、受取人が統括部の P の頒布物が売れた
+    const entries: LedgerEntry[] = [
+      entry({
+        id: 'k1', type: 'sale', actor: 'ミチザワ',
+        items: [{ itemId: 'shared-2', name: '矢切既刊', price: 500, qty: 2, recipient: 'P' }],
+        total: 1000, received: { '1000': 1 }, change: {},
+      }),
+    ];
+    const agg = aggregate(entries, ['ミチザワ']);
+    expect(agg.users['P'].sales).toBe(1000);
+    expect(agg.users['P'].allocation).toBe(1000);
+    expect(agg.users['P'].withdrawable).toBe(1000);
+  });
+
+  it('ペア取消で送出・受入の両方が集計から消える', () => {
+    const out: LedgerEntry = entry({
+      id: 't1-out', type: 'transfer-out', actor: 'ミチザワ', target: 'ミチザワ',
+      counts: { '1000': 3 }, transferId: 't1',
+      counterpartMode: 'yakiri', counterpartEventId: 'ev-yakiri',
+    });
+    const inn: LedgerEntry = entry({
+      id: 't1-in', type: 'transfer-in', actor: 'ミチザワ', target: 'ミチザワ',
+      counts: { '1000': 3 }, transferId: 't1',
+      counterpartMode: 'yakiri-kansai', counterpartEventId: 'ev-kansai',
+    });
+    const kansai = aggregate(
+      [out, entry({ id: 'c1', type: 'cancel', actor: 'ミチザワ', cancelsEntryId: 't1-out' })],
+      branchUsers,
+    );
+    const yakiri = aggregate(
+      [inn, entry({ id: 'c2', type: 'cancel', actor: 'ミチザワ', cancelsEntryId: 't1-in' })],
+      branchUsers,
+    );
+    expect(kansai.users['ミチザワ'].transferredOut).toBe(0);
+    expect(kansai.drawerTotal).toBe(0);
+    expect(yakiri.users['ミチザワ'].transferredIn).toBe(0);
+    expect(yakiri.drawerTotal).toBe(0);
+  });
+});

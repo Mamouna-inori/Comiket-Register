@@ -5,9 +5,11 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 
 ## 機能
 
-- 起動フロー: モード選択（まくｩｻｧゴハまもLaboのLED奇想録所 / 矢切ディスカッション統括部）→ ユーザー選択 → イベント選択・作成 → 機能画面
+- 起動フロー: モード選択（まくｩｻｧゴハまもLaboのLED奇想録所 / 矢切ディスカッション統括部 / 矢切ディスカッション関西支部）→ ユーザー選択 → イベント選択・作成 → 機能画面
   - まくｩｻｧゴハまもLaboのLED奇想録所（内部ID `maku`）の初期ユーザー: まもうな、Azusa、方向幕量産者、TS583
   - 矢切ディスカッション統括部（内部ID `yakiri`）の初期ユーザー: ミチザワ、P、ひかみな、レイラー
+  - 矢切ディスカッション関西支部（内部ID `yakiri-kansai`）の初期ユーザー: ミチザワのみ
+    （他はユーザー追加で足す。ミチザワ以外は統括部と独立）
   - 選択は端末に保存され、ヘッダーのチップからいつでも切替可能
 - ユーザー管理: ユーザー選択画面とヘッダーの管理ボタンから、ユーザーの追加と
   名前変更ができる（空・同一モード内重複は不可、削除は台帳参照保護のため無し）。
@@ -15,8 +17,26 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
   デフォルトユーザーを決定的IDで初期化する。改名時はそのモードの全イベントの
   頒布物・台帳・イベント作成者内の旧名参照を新名へ書き換えて伝播させる。
   集計・精算は「保存済みユーザー ∪ 台帳/頒布物に現れる名前」で行うため、
-  旧名の記録が残っても金額は消えない
+  旧名の記録が残っても金額は消えない。矢切グループでは改名の参照伝播が
+  両支部の台帳と共有カタログに及ぶ
 - モード×イベント（日付）単位でデータ分離。イベント作成時に前イベントから頒布物をコピー可能
+  （`maku` のみ。矢切グループは下記の共有カタログのためコピー不要）
+- 矢切ディスカッション統括部⇔関西支部:
+  - 頒布物一覧は共有カタログ（`register/sharedItems/yakiri`）で常時共通。
+    品名・価格・受取人・在庫数・アーカイブはどちらで編集しても他方に即反映。
+    在庫の残数は各イベントの売上から別々に計算する（在庫総数の定義だけ共通）
+  - ユーザー「ミチザワ」は両支部で同一人物として共通（`sharedKey` で紐付け）。
+    どちらで改名しても両支部のユーザーレコードと、両支部の台帳・共有カタログ・
+    イベント作成者内の名前参照に伝播する。他のユーザーは支部ごとに独立だが、
+    名前の重複判定は両支部∪で行う（名前文字列参照の混線防止）
+  - 頒布物の受取人は両支部∪から選択でき、受取人が他支部でも集計・精算に出る
+  - イベント・台帳・レジ金・精算は支部ごとに完全分離
+- 支部間受け渡し（統括部⇔関西支部のみ、`maku` には出ない）: レジ金画面から
+  「他支部へ受け渡し」を記録すると、送出側に `transfer-out`（出金同等）、
+  受入側イベントに `transfer-in`（準備金投入同等）のペアが書かれる。
+  対象ユーザー・金額・金種（提案＋手動修正）・受け入れ先イベントを指定し、
+  送出上限は対象ユーザーの出金可能額。取消はペア両方を同時に取り消す。
+  レジ金画面と集計・精算画面に「他支部イベントに残っている配分額」を表示する
 - 頒布物: 名称・価格（0円可）・在庫数（無制限可）・売上受取ユーザー。アーカイブ可。
   価格・受取人の変更は過去売上に遡及しない（会計時にスナップショット）
 - レジ: 複数品目カート、数量変更、在庫チェック。受け取った金種を記録し、
@@ -26,11 +46,11 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 - レジ金: 金種（10000〜1円）ごとの枚数を常時表示。準備金・予備金追加は
   「誰が・どの金種を何枚」記録
 - 途中出金: 金額入力→金種提案＋手動変更。累計上限は
-  そのユーザーの準備金投入額＋売上＋調整−出金済み
+  そのユーザーの準備金投入額＋売上＋調整＋支部間受入−支部間送出−出金済み
 - 調整: 経費支出・現金不足・現金余剰（負担者／対象ユーザー指定）
 - 履歴: 台帳一覧、取消（逆仕訳方式、履歴は残る）、CSVエクスポート
 - 集計・精算: ユーザー別／頒布物別集計。配分額
-  （準備金＋売上−途中出金＋調整）と、レジ内通貨の金種配分を計算表示。
+  （準備金＋売上−途中出金＋調整＋支部間受入−支部間送出）と、レジ内通貨の金種配分を計算表示。
   ちょうど分けられない場合は差額最小の配分＋「誰が誰にいくら後で渡すか」を表示
 - 複数端末同時利用・オフライン耐性: 会計／入金／出金／調整／取消は追記型台帳として
   記録し、残高・在庫・売上は集計で導出。書き込みは端末キュー（localStorage）に
@@ -52,10 +72,11 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 
 ```
 register/
-  modes/{maku|yakiri}/users/{userId}     … ユーザー {id, name, sortOrder, createdAt, updatedAt, updatedBy, previousNames?}
-  modes/{maku|yakiri}/events/{eventId}   … イベント {name, date, createdAt, createdBy, archived?}
-  items/{eventId}/{itemId}               … 頒布物 {name, price, stock(null=無制限), recipient, archived?, updatedAt, updatedBy}
-  ledger/{eventId}/{entryId}             … 台帳エントリ（追記型、entryId はクライアント生成UUID）
+  modes/{maku|yakiri|yakiri-kansai}/users/{userId}   … ユーザー {id, name, sortOrder, createdAt, updatedAt, updatedBy, previousNames?, sharedKey?}
+  modes/{maku|yakiri|yakiri-kansai}/events/{eventId} … イベント {name, date, createdAt, createdBy, archived?}
+  items/{eventId}/{itemId}               … 頒布物（maku のイベント別。矢切の旧形式分は共有カタログへ自動移行）
+  sharedItems/yakiri/{itemId}            … 統括部・関西支部共通の頒布物カタログ {name, price, stock(null=無制限), recipient, archived?, updatedAt, updatedBy}
+  ledger/{eventId}/{entryId}             … 台帳エントリ（追記型、entryId はクライアント生成UUID。transfer は {transferId}-out/-in）
 ```
 
 台帳エントリ型:
@@ -67,12 +88,15 @@ register/
 | `withdraw` | 途中出金。`target`, `counts` |
 | `adjust` | 調整。`target`, `deltaCounts`（符号付き金種デルタ）, `amount`（配分額への加算分。通常は delta 合計と同額。お釣り差額調整では delta 空で amount=差額） |
 | `cancel` | 取消。`cancelsEntryId` を持ち、集計から対象エントリを除外 |
+| `transfer-out` | 支部間受け渡し（送出）。`target`（配分を受け取る人）, `counts`, `transferId`, `counterpartMode/EventId/EventName`。出金同等 |
+| `transfer-in` | 支部間受け渡し（受入）。同上。準備金投入同等。送出とペアで書き、取消もペア同時 |
 
 共通フィールド: `id`, `createdAt`, `actor`（操作ユーザー）, `note?`
 
 集計（`src/lib/ledger.ts`）:
 - レジ金 = Σreserve + Σ(sale.received − sale.change) − Σwithdraw + Σadjust.deltaCounts
-- ユーザー配分額 = 準備金 + 売上（受取人別） − 出金 + 調整
+  + Σtransfer-in.counts − Σtransfer-out.counts
+- ユーザー配分額 = 準備金 + 売上（受取人別） − 出金 + 調整 + 支部間受入 − 支部間送出
 - 不変条件: 配分額合計 = レジ金合計（お釣り差額調整を含めて成立）
 
 ## 開発
@@ -89,6 +113,7 @@ npm run preview  # ビルド結果の確認
 
 URL に `?demo=1` を付けると、本番DBに一切触れないローカルデモモードで起動する
 （サンプルデータ入り、バナー表示、端末内 localStorage のみ）。
+関西支部・共有カタログ・支部間受け渡しもデモで試せる。
 動作確認・練習用。画面上の「初期化」でサンプルに戻せる。
 
 ## デプロイ（GitHub Pages）

@@ -14,7 +14,11 @@ export interface UserSummary {
   sales: number;
   withdrawn: number;
   adjust: number;
-  /** 配分額 = 準備金 + 売上 - 出金 + 調整 */
+  /** 他支部から受け入れた額（transfer-in 合計） */
+  transferredIn: number;
+  /** 他支部へ送出した額（transfer-out 合計） */
+  transferredOut: number;
+  /** 配分額 = 準備金 + 売上 - 出金 + 調整 + 受入 - 送出 */
   allocation: number;
   /** 追加で出金できる額（= allocation、負なら0） */
   withdrawable: number;
@@ -56,6 +60,8 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
         sales: 0,
         withdrawn: 0,
         adjust: 0,
+        transferredIn: 0,
+        transferredOut: 0,
         allocation: 0,
         withdrawable: 0,
       };
@@ -102,6 +108,18 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
         }
         break;
       }
+      case 'transfer-out': {
+        // 送出は出金と同等: レジ金と対象ユーザーの配分・出金可能額を減らす
+        addToDrawer(e.counts, -1);
+        if (e.target) ensureUser(e.target).transferredOut += countsTotal(e.counts);
+        break;
+      }
+      case 'transfer-in': {
+        // 受入は準備金投入と同等: レジ金と対象ユーザーの配分を増やす
+        addToDrawer(e.counts, 1);
+        if (e.target) ensureUser(e.target).transferredIn += countsTotal(e.counts);
+        break;
+      }
       case 'adjust': {
         const delta = normalizeCounts(e.deltaCounts);
         for (const d of DENOMINATIONS) drawer[String(d)] += delta[String(d)];
@@ -115,7 +133,8 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
   }
 
   for (const u of Object.values(users)) {
-    u.allocation = u.reserve + u.sales - u.withdrawn + u.adjust;
+    u.allocation =
+      u.reserve + u.sales - u.withdrawn + u.adjust + u.transferredIn - u.transferredOut;
     u.withdrawable = Math.max(u.allocation, 0);
   }
 
@@ -156,6 +175,8 @@ export function ledgerToCsv(entries: LedgerEntry[], cancelledIds: Set<string>): 
     withdraw: '途中出金',
     adjust: '調整',
     cancel: '取消',
+    'transfer-out': '支部間受け渡し（送出）',
+    'transfer-in': '支部間受け渡し（受入）',
   };
   const rows: string[][] = [
     ['日時', '種別', '操作者', '対象者', '金額', '内訳', '受取金種', 'お釣り金種', 'メモ', '取消済み', 'ID'],
@@ -169,9 +190,15 @@ export function ledgerToCsv(entries: LedgerEntry[], cancelledIds: Set<string>): 
       detail = (e.items ?? [])
         .map((l) => `${l.name} ${l.price}円x${l.qty} (${l.recipient})`)
         .join(' / ');
-    } else if (e.type === 'reserve' || e.type === 'withdraw') {
+    } else if (
+      e.type === 'reserve' || e.type === 'withdraw' ||
+      e.type === 'transfer-out' || e.type === 'transfer-in'
+    ) {
       amount = String(countsTotal(e.counts));
       detail = countsStr(e.counts);
+      if (e.transferId) {
+        detail += ` / 相手: ${e.counterpartEventName ?? e.counterpartEventId ?? ''} (${e.transferId})`;
+      }
     } else if (e.type === 'adjust') {
       amount = String(e.amount ?? countsTotal(e.deltaCounts));
       detail = countsStr(e.deltaCounts);
