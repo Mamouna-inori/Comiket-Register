@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AddIcon, Alert, ArrowBackIcon, Box, Button, ButtonBase, Card, CardActionArea,
+  AddIcon, Alert, Box, Button, ButtonBase, Card, CardActionArea,
   CardContent, Checkbox, CircularProgress, Divider, EditIcon, FormControl,
   FormControlLabel, Grid, IconButton, InputLabel, List, ListItem, ListItemText,
   DeleteIcon, DownloadIcon, ManageAccountsIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
@@ -55,37 +55,37 @@ const SOUND_KEY = 'comiket-register-sound-v1';
 // ---- E233系 TIMS モニタ再現デザイン ----
 // 実車写真（運転情報画面 D01AB）と行先表示器シミュレーターの TIMS 設定画面を
 // 参考に、レイアウト・配色のみを自前実装で再現する（素材・コードの流用なし）。
-// 黒い上部ステータスバー／平坦なスレート青灰地／緑の画面タイトル／
-// シアンの強調／黄の警告／平坦な青のメニューボタン列が基本構成。グラデーション・装飾なし。
+// 黒い上部・下部帯／セージグレー緑地／ティール青の立体ボタン／
+// 選択中は淡黄色面／緑の画面タイトルが基本構成（exe操作動画準拠）。グラデーション・装飾なし。
 const TIMS = {
   bezel: '#050505',
   header: '#000000',
-  bg: '#42586a',          // 画面地（実車写真の平坦なスレート青灰）
-  panel: '#3a4f5f',       // パネル面
-  panelDark: '#2e4250',   // 暗いパネル（入力欄の地）
-  panelLight: '#4b6274',
-  line: '#a8c0d0',        // 罫線
-  lineDim: '#6d8598',
+  bg: '#6e8a7a',          // 画面地（exe動画のセージグレー緑）
+  panel: '#5d7a6a',       // パネル面
+  panelDark: '#4c6859',   // 暗いパネル
+  panelLight: '#7d9888',
+  line: '#d7e6dc',        // 罫線
+  lineDim: '#a9c2b2',
   text: '#ffffff',
-  textDim: '#c9d8e2',
-  green: '#2bff62',       // 画面タイトル・正常表示
-  cyan: '#37e6ff',        // 列車番号・強調
-  cyanPale: '#aae2ff',
+  textDim: '#eef6f0',
+  green: '#35e065',       // 画面タイトル・正常表示
+  cyan: '#54f0e0',        // 強調
+  cyanPale: '#c8fff4',
   yellow: '#fffb3c',      // 警告
-  red: '#ff5252',
-  blue: '#1e6db0',        // ボタン面（平坦な青地）
-  blueHover: '#2a7dc0',
-  bluePressed: '#155a94', // 押下時の沈んだ面
-  blueBorder: '#bfe3ff',
-  // 立体ベベル（実車写真のタッチボタン: 上・左が明色、下・右が暗色）
-  bevelLight: '#cfeaff',
-  bevelLight2: '#8fcbf2',
-  bevelDark: '#082a4a',
-  bevelDark2: '#0d3d68',
-  bevelInnerLight: '#5aa7dd',
-  bevelInnerDark: '#124a7d',
-  selectedBg: '#aef3ff',  // 選択中ボタン（シアン面）
-  selectedText: '#06222e',
+  red: '#e5392a',
+  blue: '#2f93ad',        // ボタン面（ティール青）
+  blueHover: '#3aa5bf',
+  bluePressed: '#22748c', // 押下時の沈んだ面
+  blueBorder: '#e8fbff',
+  // 立体ベベル（上・左が明色、下・右が暗色）
+  bevelLight: '#e8fbff',
+  bevelLight2: '#a8dcea',
+  bevelDark: '#0b3d4a',
+  bevelDark2: '#14586b',
+  bevelInnerLight: '#6fc3d6',
+  bevelInnerDark: '#1a6a82',
+  selectedBg: '#f5e98c',  // 選択中ボタン（淡黄色面）
+  selectedText: '#333a1a',
 } as const;
 
 // TIMS タッチボタンの立体表現。グラデーションは使わず単色ベベルのみ。
@@ -124,7 +124,7 @@ function timsScheme(): ColorScheme {
     primary: TIMS.cyan, onPrimary: '#04222e',
     primaryContainer: TIMS.panelDark, onPrimaryContainer: '#ffffff',
     secondary: TIMS.cyan, onSecondary: '#04222e',
-    secondaryContainer: '#14506e', onSecondaryContainer: '#dff6ff',
+    secondaryContainer: '#1a6a82', onSecondaryContainer: '#e8fbff',
     tertiary: TIMS.yellow, onTertiary: '#2e2a00',
     tertiaryContainer: '#5c5600', onTertiaryContainer: '#fffed0',
     error: '#ff8a80', onError: '#2e0000',
@@ -133,7 +133,7 @@ function timsScheme(): ColorScheme {
     surfaceVariant: TIMS.panel, onSurfaceVariant: TIMS.textDim,
     outline: TIMS.line, outlineVariant: TIMS.lineDim,
     surfaceContainerLowest: '#101818', surfaceContainerLow: TIMS.panel,
-    surfaceContainer: TIMS.panel, surfaceContainerHigh: '#465757',
+    surfaceContainer: TIMS.panel, surfaceContainerHigh: '#74907f',
     surfaceContainerHighest: TIMS.panelLight,
     inverseSurface: '#000000', inverseOnSurface: '#ffffff', inversePrimary: TIMS.cyan,
   };
@@ -318,7 +318,7 @@ function ScreenActions(props: { children: React.ReactNode }) {
       sx={{
         flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap',
         px: 1.5, pt: 1, pb: 'max(8px, env(safe-area-inset-bottom))',
-        backgroundColor: '#101818', borderTop: `1px solid ${TIMS.lineDim}`,
+        backgroundColor: '#000000',
       }}
     >
       {props.children}
@@ -1321,6 +1321,10 @@ export default function App() {
   });
   const [selection, setSelectionState] = useState<Selection>(loadSelection);
   const [setupStep, setSetupStep] = useState<SetupStep>(null);
+  // 選択画面はタップで選択状態（淡黄色）になり、下部帯の「次へ」で確定する（exe挙動）
+  const [pendingMode, setPendingMode] = useState<ModeId | null>(null);
+  const [pendingUser, setPendingUser] = useState<string | null>(null);
+  const [pendingEvent, setPendingEvent] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('register');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
@@ -1468,6 +1472,14 @@ export default function App() {
     setupStep ??
     (!mode ? 'mode' : !user ? 'user' : !eventId || (eventsState.loaded && !currentEvent) ? 'event' : null);
 
+  // 選択画面に入ったら保存済み選択を初期選択状態にする
+  useEffect(() => {
+    if (effectiveStep === 'mode') setPendingMode(mode);
+    if (effectiveStep === 'user') setPendingUser(user);
+    if (effectiveStep === 'event') setPendingEvent(eventId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveStep]);
+
   const cartLines: SaleLine[] = Object.entries(cart)
     .map(([itemId, qty]) => {
       const item = eventData.items.find((i) => i.id === itemId);
@@ -1508,8 +1520,8 @@ export default function App() {
     writeUser(mode, info);
     setNotice(`ユーザー「${name}」を追加しました`);
     if (selectAfter) {
-      setSelection({ mode, user: name, eventId: selection.eventId });
-      setSetupStep(currentEvent ? null : 'event');
+      setPendingUser(name);
+      setSetupStep('user');
     }
   };
 
@@ -1520,6 +1532,7 @@ export default function App() {
     if (user === target.name) {
       setSelection({ mode, user: newName, eventId });
     }
+    if (pendingUser === target.name) setPendingUser(newName);
     setNotice(
       `「${target.name}」を「${newName}」に変更しました（関連記録${rewritten}件を更新）`,
     );
@@ -1538,10 +1551,9 @@ export default function App() {
         }, mode);
       }
     }
-    setSelection({ mode, user, eventId: ev.id });
+    setPendingEvent(ev.id);
     setEventScreenOpen(false);
-    setSetupStep(null);
-    setCart({});
+    setSetupStep('event');
     setNotice(`イベント「${name}」を作成しました`);
   };
 
@@ -1566,11 +1578,6 @@ export default function App() {
   const progress = settlementProgress(agg);
 
   // ---------- セットアップ画面 ----------
-  const setupSteps: { id: SetupStep; label: string }[] = [
-    { id: 'mode', label: 'モード' },
-    { id: 'user', label: 'ユーザー' },
-    { id: 'event', label: 'イベント' },
-  ];
   const renderSetup = () => (
     <Box sx={{ maxWidth: 960, mx: 'auto', px: { xs: 1.5, sm: 2.5 }, py: 2 }}>
       {isDemo && <Alert severity="warning" sx={{ mb: 2 }}>デモモード</Alert>}
@@ -1578,7 +1585,7 @@ export default function App() {
         <>
           <Grid container spacing={2}>
             {(Object.keys(MODES) as ModeId[]).map((m) => {
-              const selected = m === mode;
+              const selected = m === pendingMode;
               return (
                 <Grid key={m} size={{ xs: 12, sm: 4 }}>
                   <Card
@@ -1586,28 +1593,21 @@ export default function App() {
                     sx={{
                       height: '100%',
                       borderRadius: 0,
-                      ...(selected ? BEVEL_PRESSED : BEVEL),
+                      ...BEVEL,
                       backgroundColor: selected
-                        ? TIMS.panelDark
-                        : scheme.surfaceContainerLow,
+                        ? TIMS.selectedBg
+                        : TIMS.blue,
                     }}
                   >
                     <CardActionArea
-                      sx={{ height: '100%' }}
-                      onClick={() => {
-                        if (m === mode && user) {
-                          setSetupStep(currentEvent ? null : 'event');
-                        } else {
-                          setSelection({ mode: m, user: null, eventId: null });
-                          setSetupStep('user');
-                          setCart({});
-                        }
-                      }}
+                      sx={{ height: '100%', minHeight: 72 }}
+                      aria-pressed={selected}
+                      onClick={() => setPendingMode(m)}
                     >
-                      <CardContent sx={{ p: 2 }}>
+                      <CardContent sx={{ p: 2, textAlign: 'center' }}>
                         <Typography
                           sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
-                            color: selected ? TIMS.cyan : TIMS.text }}
+                            color: selected ? TIMS.selectedText : TIMS.text }}
                         >
                           {MODES[m].label}
                         </Typography>
@@ -1624,7 +1624,7 @@ export default function App() {
         <>
           <Grid container spacing={2}>
             {usersState.users.map((u) => {
-              const selected = u.name === user;
+              const selected = u.name === pendingUser;
               return (
                 <Grid key={u.id} size={{ xs: 6, sm: 4 }}>
                   <Card
@@ -1633,23 +1633,21 @@ export default function App() {
                       position: 'relative',
                       height: '100%',
                       borderRadius: 0,
-                      ...(selected ? BEVEL_PRESSED : BEVEL),
+                      ...BEVEL,
                       backgroundColor: selected
-                        ? TIMS.panelDark
-                        : scheme.surfaceContainerLow,
+                        ? TIMS.selectedBg
+                        : TIMS.blue,
                     }}
                   >
                     <CardActionArea
-                      sx={{ height: '100%' }}
-                      onClick={() => {
-                        setSelection({ mode, user: u.name, eventId: selection.eventId });
-                        setSetupStep(currentEvent ? null : 'event');
-                      }}
+                      sx={{ height: '100%', minHeight: 64 }}
+                      aria-pressed={selected}
+                      onClick={() => setPendingUser(u.name)}
                     >
                       <CardContent sx={{ p: 2, textAlign: 'center' }}>
                         <Typography
                           sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
-                            color: selected ? TIMS.cyan : TIMS.text }}
+                            color: selected ? TIMS.selectedText : TIMS.text }}
                         >
                           {u.name}
                         </Typography>
@@ -1674,9 +1672,8 @@ export default function App() {
                 variant="outlined"
                 sx={{
                   height: '100%',
-                  borderStyle: 'dashed',
-                  borderColor: scheme.outline,
-                  backgroundColor: 'transparent',
+                  ...BEVEL,
+                  backgroundColor: TIMS.blue,
                 }}
               >
                 <CardActionArea
@@ -1684,7 +1681,7 @@ export default function App() {
                   onClick={() => setUserNameScreen({ target: null, selectAfter: true })}
                 >
                   <CardContent sx={{ p: 2, textAlign: 'center' }}>
-                    <Typography sx={{ fontSize: 16, lineHeight: 1.5, color: TIMS.cyan }}>
+                    <Typography sx={{ fontSize: 16, lineHeight: 1.5, color: TIMS.text }}>
                       ＋ ユーザー追加
                     </Typography>
                   </CardContent>
@@ -1697,13 +1694,6 @@ export default function App() {
               読み込み中…
             </Typography>
           )}
-          <Button
-            startIcon={<ArrowBackIcon />}
-            onClick={() => setSetupStep('mode')}
-            sx={{ mt: 3 }}
-          >
-            モード選択に戻る
-          </Button>
         </>
       )}
       {effectiveStep === 'event' && mode && user && (
@@ -1719,34 +1709,32 @@ export default function App() {
             <>
               <Stack spacing={1.5} sx={{ mt: 2 }}>
                 {eventsState.events.filter((e) => !e.archived).map((ev) => {
-                  const selected = ev.id === eventId;
+                  const selected = ev.id === pendingEvent;
                   return (
                     <Card
                       key={ev.id}
                       variant="outlined"
                       sx={{
                         borderRadius: 0,
-                        ...(selected ? BEVEL_PRESSED : BEVEL),
+                        ...BEVEL,
                         backgroundColor: selected
-                          ? TIMS.panelDark
-                          : scheme.surfaceContainerLow,
+                          ? TIMS.selectedBg
+                          : TIMS.blue,
                       }}
                     >
                       <CardActionArea
-                        onClick={() => {
-                          setSelection({ mode, user, eventId: ev.id });
-                          setSetupStep(null);
-                          setCart({});
-                        }}
+                        sx={{ minHeight: 64 }}
+                        aria-pressed={selected}
+                        onClick={() => setPendingEvent(ev.id)}
                       >
                         <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                           <Typography
                             sx={{ fontSize: 16, lineHeight: 1.5, overflowWrap: 'anywhere',
-                              color: selected ? TIMS.cyan : TIMS.text }}
+                              color: selected ? TIMS.selectedText : TIMS.text }}
                           >
                             {ev.name}
                           </Typography>
-                          <Typography variant="body2" color="text.secondary">
+                          <Typography variant="body2" sx={{ color: selected ? TIMS.selectedText : TIMS.textDim }}>
                             {ev.date}
                           </Typography>
                         </CardContent>
@@ -1767,13 +1755,6 @@ export default function App() {
                 sx={{ mt: 3 }}
               >
                 イベントを作成
-              </Button>
-              <Button
-                startIcon={<ArrowBackIcon />}
-                onClick={() => setSetupStep('user')}
-                sx={{ mt: 1 }}
-              >
-                ユーザー選択に戻る
               </Button>
             </>
           )}
@@ -1868,10 +1849,10 @@ export default function App() {
         justifyContent: 'center',
         px: 0.5,
         borderRadius: 0,
-        ...(opts.active ? BEVEL_PRESSED : BEVEL),
-        color: opts.disabled ? '#8a9a9a' : opts.active ? TIMS.selectedText : '#ffffff',
+        ...BEVEL,
+        color: opts.disabled ? '#aebbbb' : opts.active ? TIMS.selectedText : '#ffffff',
         backgroundColor: opts.disabled
-          ? '#3a4545'
+          ? '#5a6666'
           : opts.active
             ? TIMS.selectedBg
             : TIMS.blue,
@@ -1885,6 +1866,46 @@ export default function App() {
       </Typography>
     </ButtonBase>
   );
+  // 下部黒帯（exe動画: 左に主要ボタン、右に音量等の小ボタン）
+  const soundButton = (
+    <Button
+      size="small"
+      aria-label={soundOn ? '操作音を切る' : '操作音を入れる'}
+      onClick={toggleSound}
+      sx={{ minHeight: 56, minWidth: 56, px: 1, flexShrink: 0 }}
+    >
+      {soundOn ? <VolumeUpIcon /> : <VolumeOffIcon />}
+    </Button>
+  );
+  const confirmSetup = () => {
+    if (effectiveStep === 'mode' && pendingMode) {
+      if (pendingMode !== mode) {
+        setSelection({ mode: pendingMode, user: null, eventId: null });
+        setCart({});
+      }
+      setSetupStep('user');
+    } else if (effectiveStep === 'user' && mode && pendingUser) {
+      if (pendingUser !== user) {
+        setSelection({ mode, user: pendingUser, eventId: selection.eventId });
+      }
+      setSetupStep('event');
+    } else if (effectiveStep === 'event' && mode && user && pendingEvent) {
+      if (pendingEvent !== eventId) setCart({});
+      setSelection({ mode, user, eventId: pendingEvent });
+      setSetupStep(null);
+    }
+  };
+  const setupNextDisabled =
+    (effectiveStep === 'mode' && !pendingMode) ||
+    (effectiveStep === 'user' && !pendingUser) ||
+    (effectiveStep === 'event' && !pendingEvent);
+  const setupBack = () => {
+    if (effectiveStep === 'user') setSetupStep('mode');
+    else if (effectiveStep === 'event') setSetupStep('user');
+    else if (effectiveStep === 'mode' && mode && user && currentEvent) setSetupStep(null);
+  };
+  const setupBackDisabled =
+    effectiveStep === 'mode' && !(mode && user && currentEvent);
   const renderBottomMenu = () => (
     <Box
       component="nav"
@@ -1896,22 +1917,31 @@ export default function App() {
         px: '8px',
         pt: '8px',
         pb: 'max(8px, env(safe-area-inset-bottom))',
-        backgroundColor: '#101818',
-        borderTop: `1px solid ${TIMS.lineDim}`,
+        backgroundColor: '#000000',
       }}
     >
-      {effectiveStep
-        ? setupSteps.map((st) =>
-            menuButton({
-              key: st.id ?? '',
-              label: st.label,
-              active: effectiveStep === st.id,
-              disabled:
-                (st.id === 'user' && !mode) || (st.id === 'event' && (!mode || !user)),
-              onClick: () => setSetupStep(st.id),
-            }),
-          )
-        : navItems.map((item) =>
+      {effectiveStep ? (
+        <>
+          <Button
+            onClick={setupBack}
+            disabled={setupBackDisabled}
+            sx={{ minHeight: 56, minWidth: 96 }}
+          >
+            戻る
+          </Button>
+          <Button
+            onClick={confirmSetup}
+            disabled={setupNextDisabled}
+            sx={{ minHeight: 56, minWidth: 96 }}
+          >
+            次へ
+          </Button>
+          <Box sx={{ flex: 1 }} />
+          {soundButton}
+        </>
+      ) : (
+        <>
+          {navItems.map((item) =>
             menuButton({
               key: item.id,
               label: item.label,
@@ -1919,6 +1949,9 @@ export default function App() {
               onClick: () => setTab(item.id),
             }),
           )}
+          {soundButton}
+        </>
+      )}
     </Box>
   );
 
@@ -1927,8 +1960,7 @@ export default function App() {
       <Box
         sx={{
           position: 'sticky', top: 0, zIndex: 10,
-          backgroundColor: '#101818',
-          borderBottom: `1px solid ${TIMS.lineDim}`,
+          backgroundColor: '#000000',
           px: 1.5, py: 1,
           display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap',
         }}
@@ -1950,11 +1982,6 @@ export default function App() {
           <Tooltip title={wakeLock ? '画面消灯防止 ON' : '画面消灯防止 OFF'}>
             <IconButton color="inherit" onClick={() => setWakeLock(!wakeLock)}>
               <ScreenLockPortraitIcon color={wakeLock ? 'primary' : 'inherit'} />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={soundOn ? '操作音 ON' : '操作音 OFF'}>
-            <IconButton color="inherit" onClick={toggleSound}>
-              {soundOn ? <VolumeUpIcon /> : <VolumeOffIcon />}
             </IconButton>
           </Tooltip>
       </Box>

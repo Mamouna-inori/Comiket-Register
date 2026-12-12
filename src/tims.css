@@ -1,13 +1,13 @@
-/* E233系 TIMS モニタ再現（自前CSS）。実車写真の平坦なスレート地・黒帯・
+/* E233系 TIMS モニタ再現（自前CSS）。exe操作動画のセージグレー緑地・ティールボタン・淡黄色の選択表示・黒帯・
    青ベベルボタン・緑タイトル・シアン強調を単色のみで構成。グラデーションなし。 */
 :root{
-  --bezel:#050505; --header:#000; --bg:#42586a; --panel:#3a4f5f;
-  --panel-dark:#2e4250; --panel-light:#4b6274; --display:#101818;
-  --line:#a8c0d0; --line-dim:#6d8598; --text:#fff; --text-dim:#c9d8e2;
-  --green:#2bff62; --cyan:#37e6ff; --cyan-pale:#aae2ff;
+  --bezel:#050505; --header:#000; --bg:#6e8a7a; --panel:#5d7a6a;
+  --panel-dark:#4c6859; --panel-light:#7d9888; --display:#101818;
+  --line:#d7e6dc; --line-dim:#a9c2b2; --text:#fff; --text-dim:#eef6f0;
+  --green:#35e065; --cyan:#54f0e0; --cyan-pale:#c8fff4;
   --yellow:#fffb3c; --red:#ff8a80;
-  --blue:#1e6db0; --blue-hover:#2a7dc0; --blue-pressed:#155a94;
-  --selected-bg:#aef3ff; --selected-text:#06222e;
+  --blue:#2f93ad; --blue-hover:#3aa5bf; --blue-pressed:#22748c;
+  --selected-bg:#f5e98c; --selected-text:#333a1a;
   --font:"MS Gothic","ＭＳ ゴシック","DotGothic16","Hiragino Kaku Gothic ProN",sans-serif;
 }
 *{box-sizing:border-box}
@@ -28,16 +28,16 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-height:48px;padding:8px 16px;border-radius:0;text-align:center;
   color:#fff;background:var(--blue);line-height:1.25;overflow-wrap:anywhere;
-  border-top:2px solid #cfeaff;border-left:2px solid #8fcbf2;
-  border-bottom:2px solid #082a4a;border-right:2px solid #0d3d68;
-  box-shadow:inset 1px 1px 0 #5aa7dd,inset -1px -1px 0 #124a7d;
+  border-top:2px solid #e8fbff;border-left:2px solid #a8dcea;
+  border-bottom:2px solid #0b3d4a;border-right:2px solid #14586b;
+  box-shadow:inset 1px 1px 0 #6fc3d6,inset -1px -1px 0 #1a6a82;
 }
 .tbtn:hover{background:var(--blue-hover)}
 .tbtn:active,.tbtn.tbtn-selected{
   background:var(--blue-pressed);
-  border-top:2px solid #082a4a;border-left:2px solid #0d3d68;
-  border-bottom:2px solid #8fcbf2;border-right:2px solid #cfeaff;
-  box-shadow:inset 1px 1px 0 #124a7d,inset -1px -1px 0 #5aa7dd;
+  border-top:2px solid #0b3d4a;border-left:2px solid #14586b;
+  border-bottom:2px solid #a8dcea;border-right:2px solid #e8fbff;
+  box-shadow:inset 1px 1px 0 #1a6a82,inset -1px -1px 0 #6fc3d6;
 }
 .tbtn.tbtn-selected{background:var(--selected-bg);color:var(--selected-text)}
 .tbtn:disabled{
@@ -80,8 +80,8 @@ input,select,textarea{font-family:var(--font);font-size:16px}
   background:var(--display);border:1px solid var(--line);color:var(--text);
 }
 .talert-info{border-color:var(--cyan);color:var(--cyan-pale)}
-.talert-warning{border-color:var(--yellow);color:var(--yellow)}
-.talert-error{border-color:var(--red);color:#ffb3ab}
+.talert-warning{background:#e5392a;border-color:#e5392a;color:#fff}
+.talert-error{background:#e5392a;border-color:#e5392a;color:#fff}
 .talert-success{border-color:var(--green);color:var(--green)}
 .talert-body{flex:1;min-width:0}
 
@@ -90,7 +90,7 @@ input,select,textarea{font-family:var(--font);font-size:16px}
 .tfield-label{display:block;color:var(--text-dim);margin-bottom:4px}
 .tfield-input{
   display:block;width:100%;min-height:56px;padding:12px;border-radius:0;
-  background:var(--display);color:var(--cyan-pale);
+  background:var(--display);color:#fff;
   border:1px solid var(--line);outline:none;
 }
 .tfield-input:focus{border:2px solid var(--cyan);padding:11px}

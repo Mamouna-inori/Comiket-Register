@@ -12,14 +12,14 @@ const SPACE_KEYS: Record<string, string[]> = {
   gap: ['gap'], rowGap: ['rowGap'], columnGap: ['columnGap'],
 };
 const COLOR_ALIASES: Record<string, string> = {
-  'text.primary': '#ffffff', 'text.secondary': '#c9d8e2',
+  'text.primary': '#ffffff', 'text.secondary': '#eef6f0',
   'error.main': '#ff8a80', error: '#ff8a80',
   'warning.main': '#fffb3c', warning: '#fffb3c',
-  'success.main': '#2bff62', success: '#2bff62',
-  'info.main': '#37e6ff', info: '#37e6ff',
-  'primary.main': '#37e6ff', primary: '#37e6ff',
-  'secondary.main': '#37e6ff', secondary: '#37e6ff',
-  divider: '#6d8598', inherit: 'inherit',
+  'success.main': '#35e065', success: '#35e065',
+  'info.main': '#54f0e0', info: '#54f0e0',
+  'primary.main': '#54f0e0', primary: '#54f0e0',
+  'secondary.main': '#54f0e0', secondary: '#54f0e0',
+  divider: '#a9c2b2', inherit: 'inherit',
 };
 
 function resolveResponsive(v: unknown): unknown {
@@ -457,6 +457,7 @@ export function Select(
   },
 ) {
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const items = React.Children.toArray(props.children)
     .filter((c): c is React.ReactElement<{ value: string; children?: React.ReactNode }> =>
       React.isValidElement(c))
@@ -480,11 +481,9 @@ export function Select(
             <button
               key={i.value}
               type="button"
-              className={['tselect-item', i.value === props.value ? 'tselect-item-selected' : ''].join(' ')}
-              onClick={() => {
-                setOpen(false);
-                props.onChange?.({ target: { value: i.value } });
-              }}
+              className={['tselect-item', i.value === pending ? 'tselect-item-selected' : ''].join(' ')}
+              aria-pressed={i.value === pending}
+              onClick={() => setPending(i.value)}
             >
               {i.label}
             </button>
@@ -494,11 +493,22 @@ export function Select(
           style={{
             flexShrink: 0, display: 'flex', gap: 8, padding: '8px 12px',
             paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
-            background: 'var(--display)', borderTop: '1px solid var(--line-dim)',
+            background: '#000',
           }}
         >
           <button type="button" className="tbtn" onClick={() => setOpen(false)}>
             戻る
+          </button>
+          <button
+            type="button"
+            className="tbtn"
+            disabled={pending === null}
+            onClick={() => {
+              setOpen(false);
+              if (pending !== null) props.onChange?.({ target: { value: pending } });
+            }}
+          >
+            設定
           </button>
         </div>
       </div>
@@ -509,7 +519,7 @@ export function Select(
       type="button"
       className="tbtn tselect-btn"
       disabled={props.disabled}
-      onClick={() => setOpen(true)}
+      onClick={() => { setPending(props.value); setOpen(true); }}
     >
       <span>{current?.label ?? props.value}</span>
       <span aria-hidden="true">▼</span>
