@@ -309,6 +309,17 @@ export function Alert(
   );
 }
 
+/** 画面注記（exe infoLabel: 本文下部・操作段直上、シアン185文字、高さ18、
+ *  「※〜して下さい」形式。黒地帯・罫線は付けず地色に直接置く） */
+export function ScreenNote(props: CommonProps) {
+  const { sx, style, className, children, ...rest } = props;
+  return (
+    <div className={['tscreen-note', className ?? ''].join(' ')} style={mergeStyle(props)} {...rest}>
+      <span aria-hidden="true">※</span>{children}
+    </div>
+  );
+}
+
 export function Divider(props: CommonProps) {
   const { sx, style, className, ...rest } = props;
   return <hr className={['tdivider', className ?? ''].join(' ')} style={mergeStyle(props)} {...rest} />;

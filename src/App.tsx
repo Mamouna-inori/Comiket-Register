@@ -4,7 +4,7 @@ import {
   CardContent, CircularProgress, Divider, EditIcon, FormControl,
   Grid, IconButton, InputLabel, List, ListItem, ListItemText, ToggleButton,
   DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
-  PageNav, Select, Stack, TextField, isSelectScreenOpen, usePager,
+  PageNav, ScreenNote, Select, Stack, TextField, isSelectScreenOpen, usePager,
   Tooltip, Typography, VolumeOffIcon, VolumeUpIcon,
 } from './ui';
 import './tims.css';
@@ -576,14 +576,14 @@ function UserNameScreen(props: {
               </Typography>
             )}
           </Box>
-          {props.excludeName && (
-            <Alert severity="info">
-              名前を変更すると、過去の頒布物・台帳内の「{props.excludeName}」の記録も新しい名前に書き換わります。
-              所属から外したモードでも、過去の記録と集計は残ります。
-            </Alert>
-          )}
         </Stack>
       </ScreenBody>
+      {props.excludeName && (
+        <ScreenNote>
+          名前を変更すると、過去の頒布物・台帳内の「{props.excludeName}」の記録も新しい名前に書き換わります。
+          所属から外したモードでも、過去の記録と集計は残ります。
+        </ScreenNote>
+      )}
       <ScreenActions>
         <Button onClick={props.onClose} disabled={saving}>キャンセル</Button>
         <Button variant="contained" className={valid && !saving ? 'tbtn-set-blink' : undefined} onClick={() => void save()} disabled={!valid || saving}>
@@ -648,10 +648,10 @@ function UserManageScreen(props: {
             ))}
           </List>
           </div>
-          <Typography variant="body2" color="text.secondary">
-            台帳の参照を守るため、ユーザーの削除はできません。所属モードは編集画面で変更できます。
-          </Typography>
         </Box>
+        <ScreenNote>
+          台帳の参照を守るため、ユーザーの削除はできません。所属モードは編集画面で変更できます。
+        </ScreenNote>
         <ScreenActions>
           <PageNav pager={pager} />
           <Box sx={{ flex: 1 }} />
@@ -815,11 +815,6 @@ function CheckoutScreen(props: {
                 {changeDue === 0 ? '（ちょうど）' : ''}
               </Typography>
             )}
-            {receivedTotal >= props.total && suggestion !== null && (
-              <Typography variant="body2" color="text.secondary">
-                確定後にお渡しする金種を表示します。
-              </Typography>
-            )}
             {receivedTotal >= props.total && suggestion === null && (
               <>
                 <Alert severity="error">
@@ -845,11 +840,6 @@ function CheckoutScreen(props: {
                     />
                   </div>
                 )}
-                {manualChange && diff !== 0 && (
-                  <Alert severity="info">
-                    本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
-                  </Alert>
-                )}
                 {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
               </>
             )}
@@ -863,6 +853,14 @@ function CheckoutScreen(props: {
           </div>
         </div>
       </ScreenBody>
+      {receivedTotal >= props.total && suggestion !== null && (
+        <ScreenNote>確定後にお渡しする金種を表示します。</ScreenNote>
+      )}
+      {manualChange && diff !== 0 && (
+        <ScreenNote>
+          本来のお釣りとの差額 {yen(diff)} は、{props.actor} の調整として記録されます。
+        </ScreenNote>
+      )}
       <ScreenActions>
         <Button onClick={props.onClose}>戻る</Button>
         <Button variant="contained" className={canConfirm ? 'tbtn-set-blink' : undefined} disabled={!canConfirm} onClick={confirm}>
@@ -950,11 +948,6 @@ function ChangeScreen(props: {
                 maxCounts={result.available}
               />
               {overCounts && <Alert severity="error">レジ内にない金種が含まれています</Alert>}
-              {denomDiffers && !overCounts && (
-                <Alert severity="info">
-                  本来のお釣りとの差額 {yen(result.changeDue - actualTotal)} は、{result.actor} の調整として記録されます。
-                </Alert>
-              )}
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ justifyContent: 'flex-end' }}>
                 <Button variant="contained" disabled={!canCorrect} onClick={correct}>
                   差額を調整として記録
@@ -964,6 +957,11 @@ function ChangeScreen(props: {
           )}
         </Stack>
       </ScreenBody>
+      {manual && denomDiffers && !overCounts && (
+        <ScreenNote>
+          本来のお釣りとの差額 {yen(result.changeDue - actualTotal)} は、{result.actor} の調整として記録されます。
+        </ScreenNote>
+      )}
       <ScreenActions>
         <Button variant="contained" className="tbtn-set-blink" onClick={props.onClose}>
           次へ
@@ -1060,10 +1058,6 @@ function WithdrawScreen(props: {
             disabled={!!props.settlement}
             code="C07BA"
           />
-          <Alert severity="info">
-            {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋モード間受入−送出）'}:{' '}
-            <b>{yen(props.settlement ? allocation : withdrawable)}</b>
-          </Alert>
           {props.settlement && amount !== allocation && (
             <Alert severity="warning">
               配分残高 {yen(allocation)} に対して {yen(amount)} を渡します。
@@ -1112,6 +1106,10 @@ function WithdrawScreen(props: {
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} />
         </Stack>
       </ScreenBody>
+      <ScreenNote>
+        {target} の{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金済み＋調整＋モード間受入−送出）'}:{' '}
+        <b>{yen(props.settlement ? allocation : withdrawable)}</b>
+      </ScreenNote>
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
@@ -1275,9 +1273,6 @@ function TransferScreen(props: {
     <FullScreen code="C07BF" title="団体間調整" onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={1} className="tform-stack">
-          <Alert severity="info">
-            相手モードのイベントへ現金を渡し、両モードにペアで記録します。
-          </Alert>
           <FormControl fullWidth size="small">
             <InputLabel>相手モード</InputLabel>
             <Select
@@ -1325,10 +1320,6 @@ function TransferScreen(props: {
             disabled={!!props.settlement}
             code="C07BF"
           />
-          <Alert severity="info">
-            {target} のこのイベントでの{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金＋調整＋受入−送出）'}:{' '}
-            <b>{yen(props.settlement ? allocation : withdrawable)}</b>
-          </Alert>
           {props.settlement && amount !== allocation && (
             <Alert severity="warning">
               配分残高 {yen(allocation)} に対して {yen(amount)} を渡します。
@@ -1378,6 +1369,13 @@ function TransferScreen(props: {
           <TextField label="メモ（任意）" value={note} onChange={(e) => setNote(e.target.value)} />
         </Stack>
       </ScreenBody>
+      <ScreenNote>
+        相手モードのイベントへ現金を渡し、両モードにペアで記録します。
+      </ScreenNote>
+      <ScreenNote>
+        {target} のこのイベントでの{props.settlement ? '配分残高' : '出金可能額（準備金＋売上−出金＋調整＋受入−送出）'}:{' '}
+        <b>{yen(props.settlement ? allocation : withdrawable)}</b>
+      </ScreenNote>
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
@@ -1428,11 +1426,11 @@ function ItemScreen(props: {
             />
           )}
           <UserSelect users={props.users} value={recipient} onChange={setRecipient} label="売上を受け取る人" code="C07AB" />
-          {props.initial && (
-            <Alert severity="info">価格・受取人の変更は過去の売上には遡及しません。</Alert>
-          )}
         </Stack>
       </ScreenBody>
+      {props.initial && (
+        <ScreenNote>価格・受取人の変更は過去の売上には遡及しません。</ScreenNote>
+      )}
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
@@ -1478,13 +1476,7 @@ function EventScreen(props: {
         <Stack spacing={1} className="tform-stack">
           <TextField label="イベント名（例: C109）" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} />
-          {props.sharedCatalog ? (
-            <Alert severity="info">
-              頒布物一覧は統括部と関西支部で共通（共有カタログ）のため、
-              イベント作成時のコピーは不要です。在庫の残数はこのイベントの
-              売上から別々に計算されます。
-            </Alert>
-          ) : (
+          {props.sharedCatalog ? null : (
           <FormControl fullWidth size="small">
             <InputLabel>頒布物をコピーする元イベント（任意）</InputLabel>
             <Select
@@ -1500,13 +1492,19 @@ function EventScreen(props: {
             </Select>
           </FormControl>
           )}
-          {!props.sharedCatalog && copyFrom && (
-            <Alert severity="info">
-              {copyLoading ? '頒布物を読み込み中…' : `${copyCount}件の頒布物をコピーします（在庫数は登録値のまま）。`}
-            </Alert>
-          )}
         </Stack>
       </ScreenBody>
+      {props.sharedCatalog ? (
+        <ScreenNote>
+          頒布物一覧は統括部と関西支部で共通（共有カタログ）のため、
+          イベント作成時のコピーは不要です。在庫の残数はこのイベントの
+          売上から別々に計算されます。
+        </ScreenNote>
+      ) : copyFrom ? (
+        <ScreenNote>
+          {copyLoading ? '頒布物を読み込み中…' : `${copyCount}件の頒布物をコピーします（在庫数は登録値のまま）。`}
+        </ScreenNote>
+      ) : null}
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
@@ -1946,11 +1944,7 @@ export default function App() {
             )}
           </Grid>
           </Box>
-          {!usersState.loaded && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              読み込み中…
-            </Typography>
-          )}
+          {!usersState.loaded && <ScreenNote>読み込み中…</ScreenNote>}
         </>
       )}
       {effectiveStep === 'event' && mode && (
@@ -1958,7 +1952,7 @@ export default function App() {
           {!eventsState.loaded && eventsState.events.length === 0 ? (
             <Stack alignItems="center" sx={{ py: 2 }}>
               <CircularProgress />
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              <Typography variant="body2" color="info.main" sx={{ mt: 1 }}>
                 読み込み中…
               </Typography>
             </Stack>
@@ -1985,7 +1979,7 @@ export default function App() {
               </Grid>
               </Box>
               {eventsState.events.length === 0 && (
-                <Alert severity="info" sx={{ mt: 1 }}>イベントがありません</Alert>
+                <ScreenNote>イベントがありません</ScreenNote>
               )}
             </>
           )}
@@ -2006,8 +2000,8 @@ export default function App() {
       </Box>
       {cartLines.length === 0 ? (
         <>
-          <Typography variant="body2" color="text.secondary">頒布物をタップして追加</Typography>
-          <Box className="tcart-actions">
+          <ScreenNote sx={{ px: 0 }}>頒布物をタップして追加</ScreenNote>
+          <Box className="tcart-actions" sx={{ mt: 'auto' }}>
             <Button variant="contained" disabled>会計へ</Button>
           </Box>
         </>
@@ -2290,10 +2284,6 @@ export default function App() {
             デモモードです。本番DBには接続せず、この端末内だけで動作します。
           </Alert>
         )}
-        {!eventData.loaded && (
-          <Alert severity="info" sx={{ mb: 1, flexShrink: 0 }}>データを読み込み中…（キャッシュがあれば表示しています）</Alert>
-        )}
-
         {tab === 'menu' && (
           // 機能一覧（exe C00AA 車掌メニュー: 240x65ボタンの格子）
           <Grid container spacing={1}>
@@ -2548,7 +2538,7 @@ export default function App() {
             </Box>
             </Paper>
             {eventData.entries.length === 0 && (
-              <Alert severity="info">まだ記録がありません。</Alert>
+              <ScreenNote>まだ記録がありません。</ScreenNote>
             )}
             <Box className="toperation-row">
               <PageNav pager={historyPager} />
@@ -2750,10 +2740,10 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
-                <Typography variant="caption" color="text.secondary">
+                <ScreenNote sx={{ px: 0, mt: 0.5 }}>
                   あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
                   記録するとこちらの配分に移ります。
-                </Typography>
+                </ScreenNote>
               </Paper>
             )}
             </Box>
@@ -2788,6 +2778,9 @@ export default function App() {
               )}
             </Box>
           </Stack>
+        )}
+        {!eventData.loaded && (
+          <ScreenNote sx={{ mt: 'auto' }}>データを読み込み中…（キャッシュがあれば表示しています）</ScreenNote>
         )}
       </Box>
 
@@ -2896,12 +2889,12 @@ export default function App() {
           {ENTRY_LABEL[cancelTarget.type]} {yen(entryAmount(cancelTarget))}
           {entryDetail(cancelTarget) ? `（${entryDetail(cancelTarget)}）` : ''}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
-          {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
-            ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
-        </Typography>
       </ScreenBody>
+      <ScreenNote>
+        取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
+        {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
+          ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
+      </ScreenNote>
       <ScreenActions>
         <Button onClick={() => setCancelTarget(null)}>やめる</Button>
         <Button
