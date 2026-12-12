@@ -157,7 +157,7 @@ const SCREEN_CODES = {
 // タイトルは TIMS 固有文言ではなくレジアプリの用語にする（画面コードのみ残す）
 const SCREEN_TITLES = {
   menu: 'メニュー',
-  mode: 'モード選択',
+  mode: '初期選択',
   user: 'ユーザー選択',
   event: 'イベント選択',
   register: 'レジ',
@@ -258,7 +258,7 @@ function FullScreen(props: {
         <ScreenActions>
           <Button onClick={() => setConfirmDiscard(false)}>入力に戻る</Button>
           <Box sx={{ flex: 1 }} />
-          <Button color="error" variant="contained" onClick={close}>破棄して戻る</Button>
+          <Button color="error" variant="contained" className="tbtn-set-blink" onClick={close}>破棄して戻る</Button>
         </ScreenActions>
       </Box>
     );
@@ -446,9 +446,21 @@ function DenomChips({ counts }: { counts: Counts }) {
   const parts = DENOMINATIONS.filter((d) => (c[String(d)] || 0) !== 0);
   if (parts.length === 0) return <Typography variant="body2" color="text.secondary">なし</Typography>;
   return (
-    <Typography variant="body2">
-      {parts.map((d) => `${d.toLocaleString()}円×${c[String(d)]}`).join('　')}
-    </Typography>
+    <div className="ttable-wrap">
+      <table className="ttable">
+        <thead><tr><th>金種</th><th className="num">枚数</th><th className="num">金額</th></tr></thead>
+        <tbody>
+          {parts.map((d) => (
+            <tr key={d}>
+              <td className="num">{d.toLocaleString()}円</td>
+              <td className="num">{c[String(d)]}</td>
+              <td className="num">{yen(d * (c[String(d)] || 0))}</td>
+            </tr>
+          ))}
+          <tr className="ttotal"><td>合計</td><td /><td className="num">{yen(countsTotal(c))}</td></tr>
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -482,6 +494,7 @@ function UserNameScreen(props: {
   const [name, setName] = useState(props.initialName);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const valid = validateUserName(name, props.existingNames, props.excludeName).ok;
   const save = async () => {
     const v = validateUserName(name, props.existingNames, props.excludeName);
     if (!v.ok) {
@@ -519,7 +532,7 @@ function UserNameScreen(props: {
       </ScreenBody>
       <ScreenActions>
         <Button onClick={props.onClose} disabled={saving}>キャンセル</Button>
-        <Button variant="contained" onClick={() => void save()} disabled={saving}>
+        <Button variant="contained" className={valid && !saving ? 'tbtn-set-blink' : undefined} onClick={() => void save()} disabled={!valid || saving}>
           {saving ? '保存中…' : '保存'}
         </Button>
       </ScreenActions>
@@ -553,13 +566,15 @@ function UserManageScreen(props: {
   return (
       <FullScreen code="C07AD" title="ユーザー管理" onClose={props.onClose}>
         <ScreenBody>
+          <div className="ttable-wrap">
+          <div className="tlist-head"><span style={{ flex: 1 }}>ユーザー</span><span>操作</span></div>
           <List>
             {props.users.map((u) => (
               <ListItem
                 key={u.id}
                 divider
                 secondaryAction={
-                  <IconButton aria-label={`${u.name} の名前を変更`} onClick={() => setEditing(u)}>
+                  <IconButton transition aria-label={`${u.name} の名前を変更`} onClick={() => setEditing(u)}>
                     <EditIcon />
                   </IconButton>
                 }
@@ -568,6 +583,7 @@ function UserManageScreen(props: {
               </ListItem>
             ))}
           </List>
+          </div>
           <Typography variant="body2" color="text.secondary">
             台帳の参照を守るため、ユーザーの削除はできません。
           </Typography>
@@ -690,23 +706,30 @@ function CheckoutScreen(props: {
     <FullScreen code="C01AA" title={`会計 — 合計 ${yen(props.total)}`} onClose={props.onClose}>
       <ScreenBody>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Box>
-            {props.lines.map((l) => (
-              <Stack key={l.itemId} direction="row" justifyContent="space-between">
-                <Typography variant="body2">{l.name} ×{l.qty}</Typography>
-                <Typography variant="body2">{yen(l.price * l.qty)}</Typography>
-              </Stack>
-            ))}
-          </Box>
-          <Divider />
+          <div className="ttable-wrap">
+            <table className="ttable">
+              <thead><tr><th>頒布物</th><th className="num">単価</th><th className="num">数量</th><th className="num">金額</th></tr></thead>
+              <tbody>
+                {props.lines.map((l) => (
+                  <tr key={l.itemId}>
+                    <td>{l.name}</td>
+                    <td className="num">{yen(l.price)}</td>
+                    <td className="num">{l.qty}</td>
+                    <td className="num">{yen(l.price * l.qty)}</td>
+                  </tr>
+                ))}
+                <tr className="ttotal"><td>合計</td><td /><td /><td className="num">{yen(props.total)}</td></tr>
+              </tbody>
+            </table>
+          </div>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Button size="small" variant="outlined" onClick={() => setQuick('exact')}>ちょうど</Button>
+            <Button size="small" variant="outlined" className="tbtn-immediate" onClick={() => setQuick('exact')}>ちょうど</Button>
             {[1000, 5000, 10000].map((d) => (
-              <Button key={d} size="small" variant="outlined" onClick={() => setQuick(d)}>
+              <Button key={d} size="small" variant="outlined" className="tbtn-immediate" onClick={() => setQuick(d)}>
                 {d.toLocaleString()}円
               </Button>
             ))}
-            <Button size="small" onClick={() => { setReceived(emptyCounts()); setManual(false); }}>
+            <Button size="small" className="tbtn-immediate" onClick={() => { setReceived(emptyCounts()); setManual(false); }}>
               クリア
             </Button>
           </Stack>
@@ -755,7 +778,7 @@ function CheckoutScreen(props: {
       </ScreenBody>
       <ScreenActions>
         <Button onClick={props.onClose}>戻る</Button>
-        <Button variant="contained" disabled={!canConfirm} onClick={confirm}>
+        <Button variant="contained" className={canConfirm ? 'tbtn-set-blink' : undefined} disabled={!canConfirm} onClick={confirm}>
           会計を確定
         </Button>
       </ScreenActions>
@@ -786,6 +809,7 @@ function ReserveScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={total > 0 ? 'tbtn-set-blink' : undefined}
           disabled={total <= 0}
           onClick={() =>
             props.onConfirm({
@@ -910,6 +934,7 @@ function WithdrawScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={canConfirm ? 'tbtn-set-blink' : undefined}
           disabled={!canConfirm}
           onClick={() =>
             props.onConfirm({
@@ -969,6 +994,7 @@ function AdjustScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={total > 0 && !overCounts ? 'tbtn-set-blink' : undefined}
           disabled={total <= 0 || overCounts}
           onClick={() => {
             const delta: Counts = {};
@@ -1160,6 +1186,7 @@ function TransferScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={canConfirm ? 'tbtn-set-blink' : undefined}
           disabled={!canConfirm}
           onClick={() =>
             toEvent && counterpart &&
@@ -1217,6 +1244,7 @@ function ItemScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={valid ? 'tbtn-set-blink' : undefined}
           disabled={!valid}
           onClick={() =>
             props.onSave({
@@ -1289,6 +1317,7 @@ function EventScreen(props: {
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
           variant="contained"
+          className={name.trim() && date && !copyLoading ? 'tbtn-set-blink' : undefined}
           disabled={!name.trim() || !date || copyLoading}
           onClick={() => props.onCreate(name.trim(), date, copyFrom || null)}
         >
@@ -1667,6 +1696,7 @@ export default function App() {
                     <Tooltip title="名前を変更">
                       <IconButton
                         size="small"
+                        transition
                         aria-label={`${u.name} の名前を変更`}
                         onClick={() => setUserNameScreen({ target: u, selectAfter: false })}
                         sx={{ position: 'absolute', top: 4, right: 4 }}
@@ -1792,8 +1822,9 @@ export default function App() {
         <Typography variant="body2" color="text.secondary">頒布物をタップして追加</Typography>
       ) : (
         <Stack spacing={1}>
+          <div className="ttable-wrap">
           {cartLines.map((l) => (
-            <Stack key={l.itemId} direction="row" alignItems="center" spacing={1}>
+            <Stack key={l.itemId} direction="row" alignItems="center" spacing={1} className="trow">
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography variant="body2" noWrap>{l.name}</Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -1818,7 +1849,7 @@ export default function App() {
               </Typography>
             </Stack>
           ))}
-          <Divider />
+          </div>
           <Stack direction="row" justifyContent="space-between" alignItems="baseline">
             <Typography variant="h6">合計</Typography>
             <Typography sx={{ fontSize: 32, lineHeight: 1.2, color: TIMS.green }}>
@@ -1828,7 +1859,7 @@ export default function App() {
           <Button variant="contained" size="large" onClick={() => setCheckoutOpen(true)}>
             会計へ
           </Button>
-          <Button color="inherit" onClick={() => setCart({})}>カートを空にする</Button>
+          <Button color="inherit" className="tbtn-immediate" onClick={() => setCart({})}>カートを空にする</Button>
         </Stack>
       )}
     </Paper>
@@ -1924,7 +1955,7 @@ export default function App() {
         メニュー
       </Button>
       <Button
-        className="tbottom-btn"
+        className="tbottom-btn tbottom-btn-register"
         disabled={subScreenOpen || !mode || !user || !currentEvent}
         aria-current={!effectiveStep && tab === 'register' ? 'page' : undefined}
         onClick={() =>
@@ -1947,12 +1978,14 @@ export default function App() {
               : 'tmsg-row tmsg-row-ok'
           }
         >
-          {effectiveStep ? '' : syncText}
+          {syncText}
         </Box>
         <Box className="tmsg-row">
-          {mode ? MODES[mode].label : ''}
-          {user ? `　${user}` : ''}
-          {currentEvent ? `　${currentEvent.name}` : ''}
+          {[
+            mode === 'maku' ? 'まく' : mode === 'yakiri' ? '統括部' : mode === 'yakiri-kansai' ? '関西支部' : '',
+            user ?? '',
+            currentEvent?.name ?? '',
+          ].filter(Boolean).join('・')}
         </Box>
       </Box>
       <Button
@@ -1961,17 +1994,15 @@ export default function App() {
         aria-pressed={soundOn}
         onClick={toggleSound}
       >
-        {soundOn ? '音ON' : '音OFF'}
+        <span>音</span><span>{soundOn ? 'ON' : 'OFF'}</span>
       </Button>
       <Button
-        className={wakeLock ? 'tbottom-toggle tbottom-toggle-on' : 'tbottom-toggle'}
+        className={wakeLock ? 'tbottom-toggle tbottom-toggle-wake tbottom-toggle-on' : 'tbottom-toggle tbottom-toggle-wake'}
         aria-label={wakeLock ? '画面消灯防止を切る' : '画面消灯防止を入れる'}
         aria-pressed={wakeLock}
         onClick={() => setWakeLock(!wakeLock)}
       >
-        消灯防止
-        <br />
-        {wakeLock ? 'ON' : 'OFF'}
+        <span>消灯</span><span>防止</span><span>{wakeLock ? 'ON' : 'OFF'}</span>
       </Button>
       <Button
         className="tbottom-small"
@@ -2013,10 +2044,6 @@ export default function App() {
                 label: 'イベント選択',
                 onClick: () => { setSetupFromMenu(true); setSetupStep('event'); },
               },
-              {
-                label: 'モード選択',
-                onClick: () => { setSetupFromMenu(true); setSetupStep('mode'); },
-              },
             ] as { label: string; onClick: () => void }[]).map((item) => (
               <Grid key={item.label} size={{ xs: 6, md: 4 }}>
                 <Button
@@ -2050,7 +2077,6 @@ export default function App() {
                         <Card
                           variant="outlined"
                           sx={{
-                            opacity: soldOut ? 0.5 : 1,
                             height: '100%',
                             borderRadius: 0,
                             borderColor: inCart > 0 ? TIMS.cyan : scheme.outlineVariant,
@@ -2107,6 +2133,7 @@ export default function App() {
               />
             </Stack>
             <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+            <div className="tlist-head"><span style={{ flex: 1 }}>頒布物</span><span>操作</span></div>
             <List>
               {visibleItems.map((item) => {
                 const remaining = remainingStock(item, agg);
@@ -2117,7 +2144,7 @@ export default function App() {
                     divider
                     secondaryAction={
                       <Stack direction="row">
-                        <IconButton onClick={() => setItemScreen(item)}><EditIcon /></IconButton>
+                        <IconButton transition onClick={() => setItemScreen(item)}><EditIcon /></IconButton>
                         <IconButton
                           onClick={() => {
                             if (!eventId || !user) return;
@@ -2151,18 +2178,24 @@ export default function App() {
           <Stack spacing={2}>
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="h6" gutterBottom>レジ金 — 合計 {yen(agg.drawerTotal)}</Typography>
-              <Grid container spacing={1}>
-                {DENOMINATIONS.map((d) => (
-                  <Grid key={d} size={{ xs: 4, sm: 2 }}>
-                    <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', borderRadius: 0 }}>
-                      <Typography variant="caption" color="text.secondary">{d.toLocaleString()}円</Typography>
-                      <Typography variant="h6" color={(agg.drawer[String(d)] || 0) < 0 ? 'error' : undefined}>
-                        {agg.drawer[String(d)] || 0}枚
-                      </Typography>
-                    </Paper>
-                  </Grid>
-                ))}
-              </Grid>
+              <div className="ttable-wrap">
+                <table className="ttable">
+                  <thead><tr><th>金種</th><th className="num">枚数</th><th className="num">金額</th></tr></thead>
+                  <tbody>
+                    {DENOMINATIONS.map((d) => {
+                      const n = agg.drawer[String(d)] || 0;
+                      return (
+                        <tr key={d}>
+                          <td className="num">{d.toLocaleString()}円</td>
+                          <td className={n < 0 ? 'num tneg' : 'num'}>{n}枚</td>
+                          <td className={n < 0 ? 'num tneg' : 'num'}>{yen(d * n)}</td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="ttotal"><td>合計</td><td /><td className="num">{yen(agg.drawerTotal)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
               {DENOMINATIONS.some((d) => (agg.drawer[String(d)] || 0) < 0) && (
                 <Alert severity="error" sx={{ mt: 1 }}>
                   マイナスの金種があります。記録漏れ（準備金・調整）を確認してください。
@@ -2221,11 +2254,12 @@ export default function App() {
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="h6" sx={{ flex: 1 }}>履歴（{eventData.entries.length}件）</Typography>
-              <Button startIcon={<DownloadIcon />} onClick={downloadCsv} disabled={eventData.entries.length === 0}>
+              <Button startIcon={<DownloadIcon />} className="tbtn-immediate" onClick={downloadCsv} disabled={eventData.entries.length === 0}>
                 CSV
               </Button>
             </Stack>
             <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+            <div className="tlist-head"><span style={{ flex: 1 }}>記録</span><span>操作</span></div>
             <List>
               {[...eventData.entries].reverse().map((e) => {
                 const cancelled = agg.cancelledIds.has(e.id);
@@ -2276,34 +2310,46 @@ export default function App() {
                 売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
               </Typography>
               <Typography variant="subtitle2" gutterBottom>ユーザー別</Typography>
-              <List dense>
-                {users.map((u) => {
-                  const s = agg.users[u];
-                  return (
-                    <ListItem key={u} divider>
-                      <ListItemText
-                        primary={`${u}: 配分額 ${yen(s?.allocation ?? 0)}`}
-                        secondary={`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
-                          (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
-                            ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
-                            : ''
-                        }`}
-                      />
-                    </ListItem>
-                  );
-                })}
-              </List>
+              <div className="ttable-wrap">
+                <table className="ttable">
+                  <thead><tr><th>ユーザー</th><th className="num">配分額</th><th>内訳</th></tr></thead>
+                  <tbody>
+                    {users.map((u) => {
+                      const s = agg.users[u];
+                      return (
+                        <tr key={u}>
+                          <td>{u}</td>
+                          <td className="num">{yen(s?.allocation ?? 0)}</td>
+                          <td className="tdim">{`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
+                            (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
+                              ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
+                              : ''
+                          }`}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
               <Typography variant="subtitle2" gutterBottom sx={{ mt: 2 }}>頒布物別</Typography>
-              <List dense>
-                {Object.values(agg.items).map((s) => (
-                  <ListItem key={s.itemId} divider>
-                    <ListItemText primary={s.name} secondary={`${s.soldQty}点 / ${yen(s.soldAmount)}`} />
-                  </ListItem>
-                ))}
-                {Object.keys(agg.items).length === 0 && (
-                  <ListItem><ListItemText primary="まだ販売がありません" /></ListItem>
-                )}
-              </List>
+              <div className="ttable-wrap">
+                <table className="ttable">
+                  <thead><tr><th>頒布物</th><th className="num">販売数</th><th className="num">売上</th></tr></thead>
+                  <tbody>
+                    {Object.values(agg.items).map((s) => (
+                      <tr key={s.itemId}>
+                        <td>{s.name}</td>
+                        <td className="num">{s.soldQty}点</td>
+                        <td className="num">{yen(s.soldAmount)}</td>
+                      </tr>
+                    ))}
+                    {Object.keys(agg.items).length === 0 && (
+                      <tr><td colSpan={3}>まだ販売がありません</td></tr>
+                    )}
+                    <tr className="ttotal"><td>合計</td><td /><td className="num">{yen(agg.totalSales)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </Paper>
 
             <Paper variant="outlined" sx={{ p: 2 }}>
@@ -2560,6 +2606,7 @@ export default function App() {
         <Button
           color="error"
           variant="contained"
+          className="tbtn-set-blink"
           onClick={() => {
             const paired = cancelEntry(eventId, cancelTarget, user);
             setCancelTarget(null);
@@ -2695,7 +2742,7 @@ export default function App() {
           filter: `brightness(${BRIGHTNESS_LEVELS[brightnessIdx]})`,
         }}
       >
-        {/* 上部ステータスバー（黒地・表示のみ。ボタンは置かない） */}
+        {/* 上部ステータスバー（黒地。ボタンは右端の「初期選択」のみ） */}
         <Box
           sx={{
             flexShrink: 0,
@@ -2710,7 +2757,7 @@ export default function App() {
         >
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.green, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              コミケレジ{isDemo ? '（デモ）' : ''}　{mode ? MODES[mode].label : ''}
+              コミケレジ{isDemo ? '（デモ）' : ''}
             </Typography>
             <Typography sx={{ fontSize: 16, lineHeight: 1.25, color: TIMS.cyan, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {user ?? '----'}{currentEvent ? `　${currentEvent.name} ${currentEvent.date}` : ''}
@@ -2720,13 +2767,25 @@ export default function App() {
             <Typography
               sx={{
                 fontFamily: '"DotGothic16","MS Gothic",monospace',
-                fontSize: 32, lineHeight: 1.1, color: '#ffffff',
-                letterSpacing: '2px',
+                fontSize: 28, lineHeight: 1.1, color: '#ffffff',
+                letterSpacing: '1px',
               }}
             >
               {pad2(now.getHours())}:{pad2(now.getMinutes())}:{pad2(now.getSeconds())}
             </Typography>
           </Box>
+          {/* exe上部帯右端の「初期選択」だけが上部のボタン。モード選択へ */}
+          <Button
+            className="tinitial-btn"
+            aria-label="初期選択（モード選択）"
+            disabled={subScreenOpen || effectiveStep === 'mode'}
+            onClick={() => {
+              setSetupFromMenu(setupComplete);
+              setSetupStep('mode');
+            }}
+          >
+            <span>初期</span><span>選択</span>
+          </Button>
         </Box>
         {/* 画面タイトル行（画面コード＋緑タイトル＋同期状態）。サブ画面は自前の行を持つ */}
         {!subScreenOpen && (

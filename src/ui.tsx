@@ -1,6 +1,6 @@
 // 自前UIコンポーネント（E233系TIMSモニタ再現）。MUI/Emotionは使わない。
 // 見た目は tims.css の単色ベベルボタン・スレート地・黒帯で構成する。
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * exeの_Blinkは押下ボタン自体の点滅ではない。選択肢を押すと設定ボタン
@@ -8,6 +8,27 @@ import React, { useState } from 'react';
  * ここでは互換のため何もしない（点滅は .tbtn-set-blink クラスで付ける）。
  */
 export function blinkButton(_el: HTMLElement | null) { /* exe挙動に合わせ無効 */ }
+
+/**
+ * 遷移系ボタンの押下挙動: 凹んだ状態を短く見せ、凸に戻ってから遷移する。
+ * 凹み160ms → 戻して80ms後に実行（合計240ms）。遷移待ち中の再押下は無視。
+ * prefers-reduced-motion時は即実行。
+ */
+export function usePressTransition() {
+  const [pressed, setPressed] = useState(false);
+  const timers = useRef<number[]>([]);
+  const busy = useRef(false);
+  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
+  const run = (fn: () => void) => {
+    if (busy.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
+    busy.current = true;
+    setPressed(true);
+    timers.current.push(window.setTimeout(() => setPressed(false), 160));
+    timers.current.push(window.setTimeout(() => { busy.current = false; fn(); }, 240));
+  };
+  return { pressed, run };
+}
 
 type Sx = Record<string, unknown>;
 
@@ -155,11 +176,14 @@ export function Button(
   },
 ) {
   const { sx, style, className, children, variant: _v, color, size, disabled, fullWidth, startIcon, onClick, type, ...rest } = props;
+  const { pressed, run } = usePressTransition();
+  const immediate = /(tbottom-toggle|tbottom-small|tbtn-immediate)/.test(className ?? '');
   const cls = [
     'tbtn',
     color === 'error' ? 'tbtn-error' : '',
     size === 'small' ? 'tbtn-small' : size === 'large' ? 'tbtn-large' : '',
     fullWidth ? 'tbtn-full' : '',
+    pressed ? 'tbtn-pressed' : '',
     className ?? '',
   ].join(' ');
   return (
@@ -168,7 +192,11 @@ export function Button(
       className={cls}
       style={mergeStyle(props)}
       disabled={disabled}
-      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(e); }}
+      onClick={(e) => {
+        blinkButton(e.currentTarget);
+        if (immediate) onClick?.(e);
+        else run(() => onClick?.(e));
+      }}
       {...rest}
     >
       {startIcon}
@@ -195,18 +223,23 @@ export function ButtonBase(props: CommonProps & { onClick?: () => void; disabled
 
 export function IconButton(
   props: CommonProps & {
-    size?: string; disabled?: boolean; color?: string;
+    size?: string; disabled?: boolean; color?: string; transition?: boolean;
     onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   },
 ) {
-  const { sx, style, className, children, size, disabled, color: _c, onClick, ...rest } = props;
+  const { sx, style, className, children, size, disabled, color: _c, transition, onClick, ...rest } = props;
+  const { pressed, run } = usePressTransition();
   return (
     <button
       type="button"
-      className={['tbtn', 'ticon-btn', size === 'small' ? 'tbtn-small' : '', className ?? ''].join(' ')}
+      className={['tbtn', 'ticon-btn', size === 'small' ? 'tbtn-small' : '', pressed ? 'tbtn-pressed' : '', className ?? ''].join(' ')}
       style={mergeStyle(props)}
       disabled={disabled}
-      onClick={(e) => { blinkButton(e.currentTarget); onClick?.(e); }}
+      onClick={(e) => {
+        blinkButton(e.currentTarget);
+        if (transition) run(() => onClick?.(e));
+        else onClick?.(e);
+      }}
       {...rest}
     >
       {children}
@@ -389,7 +422,8 @@ export function FormControl(
   return (
     <div
       className={className}
-      style={{ width: fullWidth ? '100%' : undefined, opacity: disabled ? 0.6 : undefined, ...mergeStyle(props) }}
+      // exeの無効表示は通常表示と同じため、半透明化しない
+      style={{ width: fullWidth ? '100%' : undefined, ...mergeStyle(props) }}
       data-disabled={disabled || undefined}
       {...rest}
     >
@@ -465,6 +499,8 @@ export function Select(
 ) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const press = usePressTransition();
+  const [pressKey, setPressKey] = useState('');
   const items = React.Children.toArray(props.children)
     .filter((c): c is React.ReactElement<{ value: string; children?: React.ReactNode }> =>
       React.isValidElement(c))
@@ -486,8 +522,8 @@ export function Select(
             <button
               key={i.value}
               type="button"
-              className={['tselect-item', i.value === pending ? 'tselect-item-selected' : ''].join(' ')}
-              aria-pressed={i.value === pending}
+              className={['tselect-item', i.value === (pending ?? props.value) ? 'tselect-item-selected' : ''].join(' ')}
+              aria-pressed={i.value === (pending ?? props.value)}
               onClick={() => setPending(i.value)}
             >
               {i.label}
@@ -495,16 +531,27 @@ export function Select(
           ))}
         </div>
         <div className="toperation-row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="tbtn" onClick={() => setOpen(false)}>
+          <button
+            type="button"
+            className={press.pressed && pressKey === 'back' ? 'tbtn tbtn-pressed' : 'tbtn'}
+            onClick={() => { setPressKey('back'); press.run(() => setOpen(false)); }}
+          >
             戻る
           </button>
           <button
             type="button"
-            className={pending === null ? "tbtn" : "tbtn tbtn-set-blink"}
+            className={[
+              'tbtn',
+              pending === null ? '' : 'tbtn-set-blink',
+              press.pressed && pressKey === 'set' ? 'tbtn-pressed' : '',
+            ].join(' ')}
             disabled={pending === null}
             onClick={() => {
-              setOpen(false);
-              if (pending !== null) props.onChange?.({ target: { value: pending } });
+              setPressKey('set');
+              press.run(() => {
+                setOpen(false);
+                if (pending !== null) props.onChange?.({ target: { value: pending } });
+              });
             }}
           >
             設定
@@ -516,9 +563,9 @@ export function Select(
   return (
     <button
       type="button"
-      className="tbtn tselect-btn"
+      className={press.pressed ? 'tbtn tselect-btn tbtn-pressed' : 'tbtn tselect-btn'}
       disabled={props.disabled}
-      onClick={() => { setPending(props.value); setOpen(true); }}
+      onClick={() => press.run(() => { setPending(null); setOpen(true); })}
     >
       <span>{current?.label ?? props.value}</span>
       <span aria-hidden="true">▼</span>
