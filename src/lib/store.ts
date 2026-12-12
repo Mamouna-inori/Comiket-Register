@@ -10,6 +10,7 @@ import {
   UserInfo,
   ALL_MODES,
   normalizeCounts,
+  normalizeItem,
   stripUndefined,
   usesSharedCatalog,
 } from './types';
@@ -457,7 +458,7 @@ export function getSharedItems(): Item[] {
   const raw = isDemo
     ? loadDemo().sharedItems
     : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
-  return Object.values(raw).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  return Object.values(raw).map(normalizeItem).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
 export function writeSharedItem(item: Item) {
@@ -677,7 +678,7 @@ async function fetchEventDataFresh(
     ? loadDemo().ledger[eventId] ?? {}
     : mergePending(ledgerCache.get(eventId) ?? {}, `register/ledger/${eventId}/`);
   return {
-    items: Object.values(rawItems),
+    items: Object.values(rawItems).map(normalizeItem),
     entries: Object.values(rawLedger).sort((a, b) => a.createdAt - b.createdAt),
   };
 }
@@ -921,7 +922,7 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
   if (shared) {
     const catalog = getSharedItems();
     const catalogIds = new Set(catalog.map((i) => i.id));
-    const legacyOnly = Object.values(rawItems).filter((i) => !catalogIds.has(i.id));
+    const legacyOnly = Object.values(rawItems).map(normalizeItem).filter((i) => !catalogIds.has(i.id));
     // 旧形式の頒布物を共有カタログへ移行（レンダー中の書き込みを避けて遅延実行）
     for (const item of legacyOnly) {
       const migKey = `${eventId}/${item.id}@${item.updatedAt}`;
@@ -932,7 +933,7 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
     }
     items = [...catalog, ...legacyOnly].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   } else {
-    items = Object.values(rawItems).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    items = Object.values(rawItems).map(normalizeItem).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   }
 
   return {

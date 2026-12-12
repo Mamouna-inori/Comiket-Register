@@ -1403,7 +1403,7 @@ function ItemScreen(props: {
 }) {
   const [name, setName] = useState(props.initial?.name ?? '');
   const [price, setPrice] = useState(props.initial?.price ?? 1000);
-  const [unlimited, setUnlimited] = useState(props.initial?.stock === null);
+  const [unlimited, setUnlimited] = useState(props.initial != null && props.initial.stock == null);
   const [stock, setStock] = useState(props.initial?.stock ?? 10);
   const [recipient, setRecipient] = useState(props.initial?.recipient ?? props.actor);
   const valid = name.trim().length > 0 && price >= 0 && (unlimited || stock >= 0);

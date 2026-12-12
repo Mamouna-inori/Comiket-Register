@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregate, orderUsersSelfFirst, remainingStock, settlementProgress, userItemSales,
 } from './ledger';
-import { Item, LedgerEntry } from './types';
+import { Item, LedgerEntry, normalizeItem } from './types';
 
 const users = ['まもうな', 'Azusa'];
 
@@ -146,6 +146,13 @@ describe('aggregate', () => {
     };
     expect(remainingStock(item, agg)).toBe(7);
     expect(remainingStock({ ...item, stock: null }, agg)).toBeNull();
+    // RTDB は null を保存しないため無制限は stock 欠落で戻ってくる
+    const roundTripped = { ...item } as Item;
+    delete (roundTripped as { stock?: unknown }).stock;
+    expect(normalizeItem(roundTripped).stock).toBeNull();
+    expect(remainingStock(roundTripped, agg)).toBeNull();
+    expect(normalizeItem({ ...item, stock: 0 }).stock).toBe(0);
+    expect(normalizeItem(item).stock).toBe(10);
   });
 });
 

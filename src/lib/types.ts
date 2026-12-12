@@ -80,6 +80,21 @@ export interface Item {
   updatedBy: string;
 }
 
+/**
+ * RTDB から読んだ頒布物の正規化。
+ * RTDB は null の子ノードを保存しない（set で stock:null を書くと
+ * フィールド自体が消える）ため、無制限（stock=null）で保存した頒布物は
+ * 読み戻すと stock が undefined になる。欠落＝無制限として null に戻す。
+ * （これをしないと編集画面で在庫無制限がOFFに戻り、残在庫が NaN になる）
+ */
+export function normalizeItem(item: Item): Item {
+  const stock = (item as { stock?: unknown }).stock;
+  return {
+    ...item,
+    stock: typeof stock === 'number' && Number.isFinite(stock) ? stock : null,
+  };
+}
+
 export interface SaleLine {
   itemId: string;
   name: string;

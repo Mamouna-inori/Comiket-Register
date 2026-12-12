@@ -156,7 +156,7 @@ register/
   modes/{maku|yakiri|yakiri-kansai}/users/{userId}   … ユーザー {id, name, sortOrder, createdAt, updatedAt, updatedBy, previousNames?, sharedKey?}
   modes/{maku|yakiri|yakiri-kansai}/events/{eventId} … イベント {name, date, createdAt, createdBy, archived?}
   items/{eventId}/{itemId}               … 頒布物（maku のイベント別。矢切の旧形式分は共有カタログへ自動移行）
-  sharedItems/yakiri/{itemId}            … 統括部・関西支部共通の頒布物カタログ {name, price, stock(null=無制限), recipient, archived?, updatedAt, updatedBy}
+  sharedItems/yakiri/{itemId}            … 統括部・関西支部共通の頒布物カタログ {name, price, stock(null=無制限。RTDBはnullを保存しないため読み取り時に欠落をnullへ正規化), recipient, archived?, updatedAt, updatedBy}
   ledger/{eventId}/{entryId}             … 台帳エントリ（追記型、entryId はクライアント生成UUID。transfer は {transferId}-out/-in）
 ```
 

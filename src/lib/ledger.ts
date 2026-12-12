@@ -215,7 +215,7 @@ export function userItemSales(agg: Aggregate, user: string): ItemSummary[] {
 
 /** 頒布物の残在庫（無制限は null） */
 export function remainingStock(item: Item, agg: Aggregate): number | null {
-  if (item.stock === null) return null;
+  if (item.stock == null) return null; // RTDB往復で undefined になる場合も無制限
   const sold = agg.items[item.id]?.soldQty ?? 0;
   return item.stock - sold;
 }
