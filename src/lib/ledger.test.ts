@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, remainingStock, settlementProgress } from './ledger';
+import {
+  aggregate, orderUsersSelfFirst, remainingStock, settlementProgress, userItemSales,
+} from './ledger';
 import { Item, LedgerEntry } from './types';
 
 const users = ['まもうな', 'Azusa'];
@@ -89,6 +91,44 @@ describe('aggregate', () => {
     const agg = aggregate(entries, users);
     expect(agg.drawerTotal).toBe(1100);
     expect(agg.users['まもうな'].allocation).toBe(1100);
+  });
+
+  it('集計・精算の表示順は自分が先頭、以降は従来順', () => {
+    expect(orderUsersSelfFirst(['Azusa', 'まもうな', 'TS583'], 'まもうな'))
+      .toEqual(['まもうな', 'Azusa', 'TS583']);
+    expect(orderUsersSelfFirst(['Azusa', 'まもうな'], 'Azusa'))
+      .toEqual(['Azusa', 'まもうな']);
+    expect(orderUsersSelfFirst(['Azusa', 'まもうな'], null))
+      .toEqual(['Azusa', 'まもうな']);
+    expect(orderUsersSelfFirst(['Azusa', 'まもうな'], '方向幕量産者'))
+      .toEqual(['Azusa', 'まもうな']);
+  });
+
+  it('ユーザー別頒布物売上は受取人の分だけを数え、取消会計を除く', () => {
+    const entries: LedgerEntry[] = [
+      entry({
+        id: '1', type: 'sale',
+        items: [
+          { itemId: 'a', name: '新刊', price: 1000, qty: 2, recipient: 'まもうな' },
+          { itemId: 'b', name: '既刊', price: 500, qty: 1, recipient: 'Azusa' },
+        ],
+        total: 2500, received: { '5000': 1 }, change: { '1000': 2, '500': 1 },
+      }),
+      entry({
+        id: '2', type: 'sale',
+        items: [{ itemId: 'a', name: '新刊', price: 1000, qty: 1, recipient: 'まもうな' }],
+        total: 1000, received: { '1000': 1 }, change: {},
+      }),
+      entry({ id: '3', type: 'cancel', cancelsEntryId: '2' }),
+    ];
+    const agg = aggregate(entries, users);
+    expect(userItemSales(agg, 'まもうな')).toEqual([
+      { itemId: 'a', name: '新刊', soldQty: 2, soldAmount: 2000 },
+    ]);
+    expect(userItemSales(agg, 'Azusa')).toEqual([
+      { itemId: 'b', name: '既刊', soldQty: 1, soldAmount: 500 },
+    ]);
+    expect(userItemSales(agg, 'TS583')).toEqual([]);
   });
 
   it('残在庫を計算する（無制限は null）', () => {

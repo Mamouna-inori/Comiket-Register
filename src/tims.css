@@ -477,3 +477,18 @@ table.tchange-table{font-size:20px}
   .tcheckout-layout{display:grid;grid-template-columns:minmax(340px,5fr) minmax(420px,7fr);
     gap:12px 16px;align-items:start}
 }
+
+/* ---- 集計・精算（D01AA）: ユーザー1人1画面。スマホ縦積み・PC2列 ---- */
+.tsummary-user-layout{display:flex;flex-direction:column;gap:8px;min-height:0}
+.tsummary-section{min-width:0}
+table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
+.tsummary-compact td.col-summary-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tsummary-denom{
+  background:#000;border:1px solid var(--line);color:#fff;
+  padding:4px 8px;line-height:1.6;font-variant-numeric:tabular-nums;
+}
+.tsummary-denom-part{display:inline-block;margin-right:14px;white-space:nowrap}
+@media (min-width:900px){
+  .tsummary-user-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:12px 16px;align-items:start}
+}

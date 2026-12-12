@@ -186,6 +186,33 @@ export function settlementProgress(agg: Aggregate): SettlementProgress {
   };
 }
 
+/**
+ * 集計・精算の表示順: 選択中ユーザー（自分）を先頭にし、以降は従来順。
+ * 自分が一覧に無い場合は従来順のまま。
+ */
+export function orderUsersSelfFirst(users: string[], self: string | null): string[] {
+  if (!self || !users.includes(self)) return [...users];
+  return [self, ...users.filter((u) => u !== self)];
+}
+
+/** そのユーザーが受取人の頒布物別売上（取消済み会計は除く） */
+export function userItemSales(agg: Aggregate, user: string): ItemSummary[] {
+  const items: Record<string, ItemSummary> = {};
+  for (const e of agg.effective) {
+    if (e.type !== 'sale') continue;
+    for (const line of e.items ?? []) {
+      if (line.recipient !== user) continue;
+      if (!items[line.itemId]) {
+        items[line.itemId] = { itemId: line.itemId, name: line.name, soldQty: 0, soldAmount: 0 };
+      }
+      items[line.itemId].soldQty += line.qty;
+      items[line.itemId].soldAmount += line.price * line.qty;
+      items[line.itemId].name = line.name;
+    }
+  }
+  return Object.values(items);
+}
+
 /** 頒布物の残在庫（無制限は null） */
 export function remainingStock(item: Item, agg: Aggregate): number | null {
   if (item.stock === null) return null;

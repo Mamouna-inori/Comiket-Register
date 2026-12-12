@@ -27,7 +27,10 @@ import {
   yen,
 } from './lib/types';
 import { makeChange, settleAllocation } from './lib/money';
-import { Aggregate, aggregate, ledgerToCsv, remainingStock, settlementProgress } from './lib/ledger';
+import {
+  Aggregate, aggregate, ledgerToCsv, orderUsersSelfFirst, remainingStock,
+  settlementProgress, userItemSales,
+} from './lib/ledger';
 import {
   cancelEntry,
   getEventData,
@@ -2235,26 +2238,35 @@ export default function App() {
   );
 
 
-  // 集計・精算のセクション単位ページング（ユーザー別/頒布物別/精算カード/他モード）
+  // 集計・精算: ユーザー1人につき1画面（自分が先頭、以降は従来順）。
+  // 最終ページに全体集計（頒布物別全体・他モード残高全体・後渡し）を置く
+  const summaryUsers = orderUsersSelfFirst(users, user);
   const summaryItemRows = Object.values(agg.items);
-  const summaryTableRows = Math.max(2, Math.floor((summaryPagerRaw.height - 150) / 26));
-  const summaryCardCols = summaryPagerRaw.width >= 600 ? 2 : 1;
-  const summaryCardsPerPage =
-    Math.max(1, Math.floor((summaryPagerRaw.height - 200) / 205)) * summaryCardCols;
+  const summaryTableRows = Math.max(2, Math.floor((summaryPagerRaw.height - 190) / 25));
+  // 他モードに残っている配分（全体分。ユーザー画面ではその人の分だけ出す）
+  const summaryOtherRows = otherModeAggregates.flatMap(({ mode: m, aggregates }) =>
+    aggregates.flatMap(({ event: ev, agg: sAgg }) =>
+      Object.values(sAgg.users)
+        .filter((x) => x.allocation !== 0)
+        .map((x) => ({ mode: m, event: ev, user: x.user, allocation: x.allocation })),
+    ),
+  );
   type SummaryPage =
-    | { kind: 'users' | 'items' | 'cards'; start: number; end: number }
-    | { kind: 'other'; modeIdx: number };
-  const summaryPages: SummaryPage[] = [];
-  for (let s = 0; s < Math.max(1, users.length); s += summaryTableRows) {
-    summaryPages.push({ kind: 'users', start: s, end: Math.min(users.length, s + summaryTableRows) });
+    | { kind: 'user'; user: string }
+    | { kind: 'overall-items' | 'overall-other'; start: number; end: number };
+  const summaryPages: SummaryPage[] = summaryUsers.map((u) => ({ kind: 'user', user: u }));
+  for (let st = 0; st < Math.max(1, summaryItemRows.length); st += summaryTableRows) {
+    summaryPages.push({
+      kind: 'overall-items', start: st,
+      end: Math.min(summaryItemRows.length, st + summaryTableRows),
+    });
   }
-  for (let s = 0; s < Math.max(1, summaryItemRows.length); s += summaryTableRows) {
-    summaryPages.push({ kind: 'items', start: s, end: Math.min(summaryItemRows.length, s + summaryTableRows) });
+  for (let st = 0; st < summaryOtherRows.length; st += summaryTableRows) {
+    summaryPages.push({
+      kind: 'overall-other', start: st,
+      end: Math.min(summaryOtherRows.length, st + summaryTableRows),
+    });
   }
-  for (let s = 0; s < Math.max(1, users.length); s += summaryCardsPerPage) {
-    summaryPages.push({ kind: 'cards', start: s, end: Math.min(users.length, s + summaryCardsPerPage) });
-  }
-  otherModeAggregates.forEach((_, i) => summaryPages.push({ kind: 'other', modeIdx: i }));
   const summaryPageIdx = Math.min(summaryPagerRaw.page, summaryPages.length - 1);
   const summaryPage = summaryPages[summaryPageIdx];
   const summaryPager = {
@@ -2290,7 +2302,7 @@ export default function App() {
               { label: '頒布物', onClick: () => setTab('items') },
               { label: 'レジ金', onClick: () => setTab('cash') },
               { label: '履歴', onClick: () => setTab('history') },
-              { label: '集計・精算', onClick: () => setTab('summary') },
+              { label: '集計・精算', onClick: () => { summaryPagerRaw.setPage(0); setTab('summary'); } },
               { label: 'ユーザー管理', onClick: () => openUserManage('menu') },
               {
                 label: 'イベント選択',
@@ -2551,50 +2563,153 @@ export default function App() {
         {tab === 'summary' && (
           <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
             <Box ref={summaryPagerRaw.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-            {summaryPage.kind === 'users' && (
-              <Paper variant="outlined" sx={{ p: 1, height: '100%' }}>
+            {summaryPage.kind === 'user' && (() => {
+              const u = summaryPage.user;
+              const st = agg.users[u];
+              const allocation = st?.allocation ?? 0;
+              const proposed = settlement.allocation[u] ?? emptyCounts();
+              const proposedParts = DENOMINATIONS.filter(
+                (d) => (normalizeCounts(proposed)[String(d)] || 0) !== 0,
+              );
+              const itemRows = userItemSales(agg, u);
+              const otherRows = summaryOtherRows.filter((r) => r.user === u);
+              return (
+                <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
+                  <Typography variant="h6" sx={{ mb: 0.5 }}>
+                    {u}{u === user ? '（自分）' : ''} — 配分 {yen(allocation)}
+                    {allocation < 0 && '（渡し過ぎ）'}
+                    {allocation === 0 && '（支払い済み）'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                    全体: 総売上 {yen(agg.totalSales)}（{agg.saleCount}会計）　レジ金 {yen(agg.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
+                    {progress.overpaidTotal > 0 && (
+                      <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
+                    )}
+                  </Typography>
+                  <div className="tsummary-user-layout">
+                    <div className="tsummary-section">
+                      <Typography variant="subtitle2" gutterBottom>売上集計（頒布物別）</Typography>
+                      <div className="ttable-wrap">
+                        <table className="ttable tsummary-compact">
+                          <thead><tr><th>頒布物</th><th className="num col-salesqty">販売数</th><th className="num col-amount">売上</th></tr></thead>
+                          <tbody>
+                            {itemRows.map((r) => (
+                              <tr key={r.itemId}>
+                                <td>{r.name}</td>
+                                <td className="num">{r.soldQty}点</td>
+                                <td className="num">{yen(r.soldAmount)}</td>
+                              </tr>
+                            ))}
+                            {itemRows.length === 0 && (
+                              <tr><td colSpan={3}>まだ販売がありません</td></tr>
+                            )}
+                            <tr className="ttotal"><td>売上合計</td><td /><td className="num">{yen(st?.sales ?? 0)}</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                    <div className="tsummary-section">
+                      <Typography variant="subtitle2" gutterBottom>配分</Typography>
+                      <div className="ttable-wrap">
+                        <table className="ttable tsummary-compact">
+                          <tbody>
+                            <tr>
+                              <td className="col-summary-label">準備金</td>
+                              <td className="num col-amount">{yen(st?.reserve ?? 0)}</td>
+                              <td className="col-summary-label">売上</td>
+                              <td className="num col-amount">{yen(st?.sales ?? 0)}</td>
+                            </tr>
+                            <tr>
+                              <td className="col-summary-label">出金</td>
+                              <td className="num col-amount">-{yen(st?.withdrawn ?? 0)}</td>
+                              <td className="col-summary-label">調整</td>
+                              <td className="num col-amount">{yen(st?.adjust ?? 0)}</td>
+                            </tr>
+                            {((st?.transferredIn ?? 0) !== 0 || (st?.transferredOut ?? 0) !== 0) && (
+                              <tr>
+                                <td className="col-summary-label">モード間受入</td>
+                                <td className="num col-amount">{yen(st?.transferredIn ?? 0)}</td>
+                                <td className="col-summary-label">モード間送出</td>
+                                <td className="num col-amount">-{yen(st?.transferredOut ?? 0)}</td>
+                              </tr>
+                            )}
+                            <tr className="ttotal">
+                              <td>配分額</td>
+                              <td className="num">{yen(allocation)}</td>
+                              <td>金種配分</td>
+                              <td className="num">{yen(settlement.allocatedAmount[u] ?? 0)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>
+                        金種配分提案
+                        {(settlement.deviation[u] ?? 0) !== 0 && (
+                          <span style={{ color: TIMS.yellow }}>
+                            （配分残高との差 {yen(settlement.deviation[u])}）
+                          </span>
+                        )}
+                      </Typography>
+                      <div className="tsummary-denom">
+                        {proposedParts.length === 0
+                          ? 'なし'
+                          : proposedParts.map((d) => (
+                            <span key={d} className="tsummary-denom-part">
+                              {d.toLocaleString()}円×{normalizeCounts(proposed)[String(d)]}
+                            </span>
+                          ))}
+                      </div>
+                      {otherRows.length > 0 && (
+                        <>
+                          <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>
+                            他モードに残っている配分
+                          </Typography>
+                          {otherRows.map((r, i) => (
+                            <Typography key={i} variant="body2">
+                              {MODES[r.mode].label}「{r.event.name}」（{r.event.date}） {yen(r.allocation)}
+                            </Typography>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </Paper>
+              );
+            })()}
+            {summaryPage.kind === 'overall-items' && (
+              <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
                 <Typography variant="h6" sx={{ mb: 0.5 }}>
-                  売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
+                  全体集計 — 総売上 {yen(agg.totalSales)}（{agg.saleCount}会計）
                 </Typography>
-                <Typography variant="subtitle2" gutterBottom>ユーザー別</Typography>
-                <div className="ttable-wrap">
-                  <table className="ttable">
-                    <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th><th>内訳</th></tr></thead>
-                    <tbody>
-                      {users.slice(summaryPage.start, summaryPage.end).map((u) => {
-                        const s = agg.users[u];
-                        return (
-                          <tr key={u}>
-                            <td>{u}</td>
-                            <td className="num">{yen(s?.allocation ?? 0)}</td>
-                            <td className="tdim">{`準備金 ${yen(s?.reserve ?? 0)} + 売上 ${yen(s?.sales ?? 0)} - 出金 ${yen(s?.withdrawn ?? 0)} + 調整 ${yen(s?.adjust ?? 0)}${
-                              (s?.transferredIn ?? 0) !== 0 || (s?.transferredOut ?? 0) !== 0
-                                ? ` + モード間受入 ${yen(s?.transferredIn ?? 0)} - 送出 ${yen(s?.transferredOut ?? 0)}`
-                                : ''
-                            }`}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Paper>
-            )}
-            {summaryPage.kind === 'items' && (
-              <Paper variant="outlined" sx={{ p: 1, height: '100%' }}>
-                <Typography variant="h6" sx={{ mb: 0.5 }}>
-                  売上集計 — 合計 {yen(agg.totalSales)}（{agg.saleCount}会計）
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  レジ金 {yen(agg.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
+                  {progress.overpaidTotal > 0 && (
+                    <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
+                  )}
                 </Typography>
-                <Typography variant="subtitle2" gutterBottom>頒布物別</Typography>
+                {progress.complete ? (
+                  <Alert severity="success" sx={{ mb: 1 }}>
+                    精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
+                  </Alert>
+                ) : settlement.exact ? (
+                  <Alert severity="success" sx={{ mb: 1 }}>
+                    配分額どおりに金種を分けられます。各ユーザーの画面で「支払いを記録」すると、レジ残金が減っていきます。
+                  </Alert>
+                ) : (
+                  <Alert severity="warning" sx={{ mb: 1 }}>
+                    金種の都合でちょうど分けられないため、差額最小の配分を表示しています。差額は配分残高として残ります。
+                  </Alert>
+                )}
+                <Typography variant="subtitle2" gutterBottom>頒布物別（全体）</Typography>
                 <div className="ttable-wrap">
-                  <table className="ttable">
+                  <table className="ttable tsummary-compact">
                     <thead><tr><th>頒布物</th><th className="num col-salesqty">販売数</th><th className="num col-amount">売上</th></tr></thead>
                     <tbody>
-                      {summaryItemRows.slice(summaryPage.start, summaryPage.end).map((s) => (
-                        <tr key={s.itemId}>
-                          <td>{s.name}</td>
-                          <td className="num">{s.soldQty}点</td>
-                          <td className="num">{yen(s.soldAmount)}</td>
+                      {summaryItemRows.slice(summaryPage.start, summaryPage.end).map((r) => (
+                        <tr key={r.itemId}>
+                          <td>{r.name}</td>
+                          <td className="num">{r.soldQty}点</td>
+                          <td className="num">{yen(r.soldAmount)}</td>
                         </tr>
                       ))}
                       {summaryItemRows.length === 0 && (
@@ -2606,144 +2721,71 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
-              </Paper>
-            )}
-            {summaryPage.kind === 'cards' && (
-              <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
-                <Typography variant="h6" sx={{ mb: 0.5 }}>精算 — レジ金 {yen(agg.drawerTotal)} の配分</Typography>
-                <Typography variant="body1" sx={{ mb: 1 }}>
-                  レジ残金 {yen(progress.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
-                  {progress.overpaidTotal > 0 && (
-                    <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
-                  )}
-                </Typography>
-                {progress.complete ? (
-                  <Alert severity="success" sx={{ mb: 1 }}>
-                    精算完了 — レジ残金は0円で、全ユーザーの配分が支払い済みです。
-                  </Alert>
-                ) : settlement.exact ? (
-                  <Alert severity="success" sx={{ mb: 1 }}>
-                    配分額どおりに金種を分けられます。「支払いを記録」で実際に渡した分を記録すると、レジ残金が減っていきます。
-                  </Alert>
-                ) : (
-                  <Alert severity="warning" sx={{ mb: 1 }}>
-                    金種の都合でちょうど分けられないため、差額最小の配分を表示しています。差額は配分残高として残ります。
-                  </Alert>
+                {summaryPage.end >= summaryItemRows.length && settlement.transfers.length > 0 && (
+                  <>
+                    <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>後渡し</Typography>
+                    {settlement.transfers.map((tr, i) => (
+                      <Typography key={i} variant="body1">
+                        {tr.from} → {tr.to} に <b>{yen(tr.amount)}</b>
+                      </Typography>
+                    ))}
+                  </>
                 )}
-                <Grid container spacing={1}>
-                  {users.slice(summaryPage.start, summaryPage.end).map((u) => {
-                    const allocation = agg.users[u]?.allocation ?? 0;
-                    const proposed = settlement.allocation[u] ?? emptyCounts();
-                    return (
-                      <Grid key={u} size={{ xs: 12, sm: 6 }}>
-                        <Card variant="outlined">
-                          <CardContent>
-                            <Typography variant="subtitle1">
-                              {u} — {yen(settlement.allocatedAmount[u] ?? 0)}
-                              {(settlement.deviation[u] ?? 0) !== 0 && (
-                                <Typography component="span" variant="body2" color="warning.main">
-                                  （配分残高 {yen(allocation)} との差 {yen(settlement.deviation[u])}）
-                                </Typography>
-                              )}
-                            </Typography>
-                            <Typography variant="body2" color="text.secondary" gutterBottom>
-                              配分残高 {yen(allocation)}
-                              {allocation < 0 && '（渡し過ぎ）'}
-                              {allocation === 0 && '（支払い済み）'}
-                            </Typography>
-                            <DenomChips counts={proposed} />
-                            <Box className="tfunction-row" sx={{ mt: 1.5 }}>
-                              <Button
-                                variant="contained"
-                                disabled={allocation <= 0}
-                                onClick={() =>
-                                  setSettlementPay({ user: u, counts: proposed, method: 'withdraw' })
-                                }
-                              >
-                                支払いを記録
-                              </Button>
-                              <Button
-                                variant="outlined"
-                                disabled={allocation <= 0}
-                                onClick={() =>
-                                  setSettlementPay({ user: u, counts: proposed, method: 'transfer' })
-                                }
-                              >
-                                他モードへ受け渡し
-                              </Button>
-                            </Box>
-                          </CardContent>
-                        </Card>
-                      </Grid>
-                    );
-                  })}
-                </Grid>
               </Paper>
             )}
-            {summaryPage.kind === 'other' && (() => {
-              const { mode: m, aggregates } = otherModeAggregates[summaryPage.modeIdx];
-              return (
-                <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
-                  <Typography variant="h6" sx={{ mb: 0.5 }}>
-                    {MODES[m].label}に残っている配分
-                  </Typography>
-                  {aggregates.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">
-                      そのモードのイベントがまだありません。
-                    </Typography>
-                  ) : (
-                    aggregates.map(({ event: ev, agg: sAgg }) => {
-                      const rows = Object.values(sAgg.users).filter(
-                        (x) => x.allocation !== 0,
-                      );
-                      return (
-                        <Box key={ev.id} sx={{ mb: 1 }}>
-                          <Typography variant="body2">
-                            {ev.name}（{ev.date}）
-                          </Typography>
-                          {rows.length === 0 ? (
-                            <Typography variant="body2" color="text.secondary">
-                              残っている配分はありません。
-                            </Typography>
-                          ) : (
-                            <div className="ttable-wrap">
-                              <table className="ttable">
-                                <thead><tr><th>ユーザー</th><th className="num col-amount">配分額</th></tr></thead>
-                                <tbody>
-                                  {rows.map((x) => (
-                                    <tr key={x.user}>
-                                      <td>{x.user}</td>
-                                      <td className="num">{yen(x.allocation)}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
-                        </Box>
-                      );
-                    })
-                  )}
-                  <Typography variant="caption" color="text.secondary">
-                    あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
-                    記録するとこちらの配分に移ります。
-                  </Typography>
-                  {settlement.transfers.length > 0 && (
-                    <>
-                      <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>後渡し</Typography>
-                      {settlement.transfers.map((tr, i) => (
-                        <Typography key={i} variant="body1">
-                          {tr.from} → {tr.to} に <b>{yen(tr.amount)}</b>
-                        </Typography>
+            {summaryPage.kind === 'overall-other' && (
+              <Paper variant="outlined" sx={{ p: 1, height: '100%', overflow: 'hidden' }}>
+                <Typography variant="h6" sx={{ mb: 0.5 }}>他モードに残っている配分（全体）</Typography>
+                <div className="ttable-wrap">
+                  <table className="ttable tsummary-compact">
+                    <thead><tr><th>モード／イベント</th><th>ユーザー</th><th className="num col-amount">配分額</th></tr></thead>
+                    <tbody>
+                      {summaryOtherRows.slice(summaryPage.start, summaryPage.end).map((r, i) => (
+                        <tr key={`${r.mode}-${r.event.id}-${r.user}-${i}`}>
+                          <td>{MODES[r.mode].label}「{r.event.name}」（{r.event.date}）</td>
+                          <td>{r.user}</td>
+                          <td className="num">{yen(r.allocation)}</td>
+                        </tr>
                       ))}
-                    </>
-                  )}
-                </Paper>
-              );
-            })()}
+                    </tbody>
+                  </table>
+                </div>
+                <Typography variant="caption" color="text.secondary">
+                  あとで受け取る分は、受け渡し元のイベントで「他モードへ受け渡し」を
+                  記録するとこちらの配分に移ります。
+                </Typography>
+              </Paper>
+            )}
             </Box>
             <Box className="toperation-row">
               <PageNav pager={summaryPager} />
+              <Box sx={{ flex: 1 }} />
+              {summaryPage.kind === 'user' && (
+                <>
+                  <Button
+                    variant="contained"
+                    disabled={(agg.users[summaryPage.user]?.allocation ?? 0) <= 0}
+                    onClick={() => setSettlementPay({
+                      user: summaryPage.user,
+                      counts: settlement.allocation[summaryPage.user] ?? emptyCounts(),
+                      method: 'withdraw',
+                    })}
+                  >
+                    支払いを記録
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    disabled={(agg.users[summaryPage.user]?.allocation ?? 0) <= 0}
+                    onClick={() => setSettlementPay({
+                      user: summaryPage.user,
+                      counts: settlement.allocation[summaryPage.user] ?? emptyCounts(),
+                      method: 'transfer',
+                    })}
+                  >
+                    団体間調整
+                  </Button>
+                </>
+              )}
             </Box>
           </Stack>
         )}
