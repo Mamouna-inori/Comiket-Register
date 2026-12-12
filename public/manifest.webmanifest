@@ -1,0 +1,15 @@
+{
+  "name": "コミケレジ",
+  "short_name": "コミケレジ",
+  "description": "コミケ用 簡易レジ・釣銭／売上管理",
+  "lang": "ja",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#00695c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

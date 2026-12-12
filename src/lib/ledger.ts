@@ -1,0 +1,196 @@
+import {
+  Counts,
+  DENOMINATIONS,
+  Item,
+  LedgerEntry,
+  countsTotal,
+  emptyCounts,
+  normalizeCounts,
+} from './types';
+
+export interface UserSummary {
+  user: string;
+  reserve: number;
+  sales: number;
+  withdrawn: number;
+  adjust: number;
+  /** 配分額 = 準備金 + 売上 - 出金 + 調整 */
+  allocation: number;
+  /** 追加で出金できる額（= allocation、負なら0） */
+  withdrawable: number;
+}
+
+export interface ItemSummary {
+  itemId: string;
+  name: string;
+  soldQty: number;
+  soldAmount: number;
+}
+
+export interface Aggregate {
+  drawer: Counts;
+  drawerTotal: number;
+  users: Record<string, UserSummary>;
+  items: Record<string, ItemSummary>;
+  totalSales: number;
+  saleCount: number;
+  cancelledIds: Set<string>;
+  /** 集計対象（取消されていない・cancel自体でない）エントリ */
+  effective: LedgerEntry[];
+}
+
+export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregate {
+  const cancelledIds = new Set<string>();
+  for (const e of entries) {
+    if (e.type === 'cancel' && e.cancelsEntryId) cancelledIds.add(e.cancelsEntryId);
+  }
+  const effective = entries.filter((e) => e.type !== 'cancel' && !cancelledIds.has(e.id));
+
+  const drawer = emptyCounts();
+  const users: Record<string, UserSummary> = {};
+  const ensureUser = (name: string): UserSummary => {
+    if (!users[name]) {
+      users[name] = {
+        user: name,
+        reserve: 0,
+        sales: 0,
+        withdrawn: 0,
+        adjust: 0,
+        allocation: 0,
+        withdrawable: 0,
+      };
+    }
+    return users[name];
+  };
+  for (const u of userNames) ensureUser(u);
+
+  const items: Record<string, ItemSummary> = {};
+  let totalSales = 0;
+  let saleCount = 0;
+
+  const addToDrawer = (counts: Counts | undefined, sign: 1 | -1) => {
+    const c = normalizeCounts(counts);
+    for (const d of DENOMINATIONS) drawer[String(d)] += sign * c[String(d)];
+  };
+
+  for (const e of effective) {
+    switch (e.type) {
+      case 'reserve': {
+        addToDrawer(e.counts, 1);
+        if (e.target) ensureUser(e.target).reserve += countsTotal(e.counts);
+        break;
+      }
+      case 'withdraw': {
+        addToDrawer(e.counts, -1);
+        if (e.target) ensureUser(e.target).withdrawn += countsTotal(e.counts);
+        break;
+      }
+      case 'sale': {
+        addToDrawer(e.received, 1);
+        addToDrawer(e.change, -1);
+        saleCount++;
+        for (const line of e.items ?? []) {
+          const amount = line.price * line.qty;
+          totalSales += amount;
+          ensureUser(line.recipient).sales += amount;
+          if (!items[line.itemId]) {
+            items[line.itemId] = { itemId: line.itemId, name: line.name, soldQty: 0, soldAmount: 0 };
+          }
+          items[line.itemId].soldQty += line.qty;
+          items[line.itemId].soldAmount += amount;
+          items[line.itemId].name = line.name;
+        }
+        break;
+      }
+      case 'adjust': {
+        const delta = normalizeCounts(e.deltaCounts);
+        for (const d of DENOMINATIONS) drawer[String(d)] += delta[String(d)];
+        const amount = e.amount ?? countsTotal(delta);
+        if (e.target) ensureUser(e.target).adjust += amount;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  for (const u of Object.values(users)) {
+    u.allocation = u.reserve + u.sales - u.withdrawn + u.adjust;
+    u.withdrawable = Math.max(u.allocation, 0);
+  }
+
+  return {
+    drawer,
+    drawerTotal: countsTotal(drawer),
+    users,
+    items,
+    totalSales,
+    saleCount,
+    cancelledIds,
+    effective,
+  };
+}
+
+/** 頒布物の残在庫（無制限は null） */
+export function remainingStock(item: Item, agg: Aggregate): number | null {
+  if (item.stock === null) return null;
+  const sold = agg.items[item.id]?.soldQty ?? 0;
+  return item.stock - sold;
+}
+
+/** 台帳を CSV 文字列にする */
+export function ledgerToCsv(entries: LedgerEntry[], cancelledIds: Set<string>): string {
+  const esc = (v: string | number | undefined) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const countsStr = (c: Counts | undefined) => {
+    if (!c) return '';
+    return DENOMINATIONS.filter((d) => (c[String(d)] || 0) !== 0)
+      .map((d) => `${d}x${c[String(d)]}`)
+      .join(' ');
+  };
+  const typeLabel: Record<string, string> = {
+    reserve: '準備金',
+    sale: '会計',
+    withdraw: '途中出金',
+    adjust: '調整',
+    cancel: '取消',
+  };
+  const rows: string[][] = [
+    ['日時', '種別', '操作者', '対象者', '金額', '内訳', '受取金種', 'お釣り金種', 'メモ', '取消済み', 'ID'],
+  ];
+  const sorted = [...entries].sort((a, b) => a.createdAt - b.createdAt);
+  for (const e of sorted) {
+    let amount = '';
+    let detail = '';
+    if (e.type === 'sale') {
+      amount = String(e.total ?? countsTotal(e.received) - countsTotal(e.change));
+      detail = (e.items ?? [])
+        .map((l) => `${l.name} ${l.price}円x${l.qty} (${l.recipient})`)
+        .join(' / ');
+    } else if (e.type === 'reserve' || e.type === 'withdraw') {
+      amount = String(countsTotal(e.counts));
+      detail = countsStr(e.counts);
+    } else if (e.type === 'adjust') {
+      amount = String(e.amount ?? countsTotal(e.deltaCounts));
+      detail = countsStr(e.deltaCounts);
+    } else if (e.type === 'cancel') {
+      detail = `取消対象: ${e.cancelsEntryId ?? ''}`;
+    }
+    rows.push([
+      new Date(e.createdAt).toISOString(),
+      typeLabel[e.type] ?? e.type,
+      e.actor,
+      e.target ?? '',
+      amount,
+      detail,
+      countsStr(e.received),
+      countsStr(e.change),
+      e.note ?? '',
+      cancelledIds.has(e.id) ? '取消済み' : '',
+      e.id,
+    ]);
+  }
+  return '﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
+}
