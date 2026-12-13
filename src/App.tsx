@@ -1617,7 +1617,8 @@ function ItemScreen(props: {
   return (
     <FullScreen code="C07AB" title="頒布物管理" onClose={props.onClose}>
       <ScreenBody>
-        <Stack spacing={1} className="tform-stack">
+        <div className="tsetting-table-wrap">
+        <div className="tsetting-table">
           <SettingRow
             label="名称"
             value={name.trim() !== '' ? name : '（未入力）'}
@@ -1639,6 +1640,7 @@ function ItemScreen(props: {
           {isSet ? (
             <>
               <SettingRow
+                separator
                 label="構成品"
                 value={componentsSummary}
                 onOpen={() => {
@@ -1666,6 +1668,7 @@ function ItemScreen(props: {
           ) : (
             <>
               <SettingRow
+                separator
                 label="在庫数"
                 value={unlimited ? '無制限' : `${stock.toLocaleString()}点`}
                 disabled={unlimited}
@@ -1694,10 +1697,13 @@ function ItemScreen(props: {
                     >
                       <AddIcon />
                     </IconButton>
+                    <ToggleButton
+                      className="tsetting-unlimited"
+                      checked={unlimited} label="在庫無制限" onChange={setUnlimited}
+                    />
                   </span>
                 }
               />
-              <ToggleButton checked={unlimited} label="在庫無制限" onChange={setUnlimited} />
             </>
           )}
           <UserMultiSelect
@@ -1706,15 +1712,16 @@ function ItemScreen(props: {
             settingLabel="受取人"
             code="C07AB"
           />
-        </Stack>
+        </div>
+        {isSet ? (
+          <div className="tsetting-note">
+            ※セット在庫は構成品の残在庫から算出し、販売で構成品在庫が減ります。売上は構成品価格比で各受取人へ按分され、受取人は構成品価格が全て0円の場合に使われます。
+          </div>
+        ) : props.initial ? (
+          <div className="tsetting-note">※価格・受取人の変更は過去の売上には遡及しません。</div>
+        ) : null}
+        </div>
       </ScreenBody>
-      {isSet ? (
-        <ScreenNote>
-          セット在庫は構成品の残在庫から算出し、販売で構成品在庫が減ります。売上は構成品価格比で各受取人へ按分され、受取人は構成品価格が全て0円の場合に使われます。
-        </ScreenNote>
-      ) : props.initial ? (
-        <ScreenNote>価格・受取人の変更は過去の売上には遡及しません。</ScreenNote>
-      ) : null}
       <ScreenActions>
         <Button onClick={props.onClose}>キャンセル</Button>
         <Button
