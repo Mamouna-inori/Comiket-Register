@@ -71,6 +71,8 @@ export interface SignalPayload {
   v: 1; kind: 'offer' | 'answer'; sdp: string;
   /** 発行元の版。旧ローカル版コードには無い（ローカル版として扱う） */
   edition?: PeerEdition;
+  /** 親機がゲストか（子機はゲストのみ選択可になる） */
+  hostGuest?: boolean;
 }
 /**
  * 応答コードを受け付けてよいか判定する。コミケ版は親機専用のため、
@@ -142,7 +144,8 @@ export async function decodeSignal(code: string): Promise<SignalPayload> {
   const parsed = JSON.parse(new TextDecoder().decode(bytes)) as SignalPayload;
   if (parsed.v !== 1 || (parsed.kind !== 'offer' && parsed.kind !== 'answer') ||
       typeof parsed.sdp !== 'string' ||
-      (parsed.edition !== undefined && parsed.edition !== 'comiket' && parsed.edition !== 'local')) {
+      (parsed.edition !== undefined && parsed.edition !== 'comiket' && parsed.edition !== 'local') ||
+      (parsed.hostGuest !== undefined && typeof parsed.hostGuest !== 'boolean')) {
     throw new Error('コードの内容が壊れています');
   }
   return parsed;
@@ -266,6 +269,20 @@ function stopHeartbeatIfIdle() {
   }
 }
 
+let hostGuestFlag = false;
+/** 親機の現在ユーザーがゲストかを連携層へ伝える。接続中の子機へも即時通知し、
+ * 子機側はゲストのみ選択可能になる（解除も同様に伝わる）。 */
+export function setHostGuest(guest: boolean) {
+  if (hostGuestFlag === guest) return;
+  hostGuestFlag = guest;
+  for (const p of hostPeers.values()) {
+    if (p.connected && p.channel) {
+      sendRaw(p.channel, JSON.stringify({ t: 'hello', edition: THIS_EDITION, role: 'host', hostGuest: guest }));
+    }
+  }
+}
+export function isHostGuest(): boolean { return hostGuestFlag; }
+
 /** 親機: 子機1台分の接続コード（offer）を発行する。複数回呼べば複数子機可 */
 export async function hostCreateOfferCode(): Promise<string> {
   // 全モード・全イベントを購読してスナップショットを揃えておく
@@ -288,7 +305,7 @@ export async function hostCreateOfferCode(): Promise<string> {
     peer.connected = true;
     refreshHostState();
     setState({ status: '子機が接続しました', error: '', disconnectNotice: '' });
-    sendRaw(channel, JSON.stringify({ t: 'hello', edition: THIS_EDITION, role: 'host' }));
+    sendRaw(channel, JSON.stringify({ t: 'hello', edition: THIS_EDITION, role: 'host', hostGuest: hostGuestFlag }));
     void broadcastSnapshot();
   };
   channel.onclose = () => closeHostPeer(id, true);
@@ -310,7 +327,7 @@ export async function hostCreateOfferCode(): Promise<string> {
   await pc.setLocalDescription(offer);
   await waitForIceGathering(pc);
   const sdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
-  return encodeSignal({ v: 1, kind: 'offer', sdp: stripSdp(sdp), edition: THIS_EDITION });
+  return encodeSignal({ v: 1, kind: 'offer', sdp: stripSdp(sdp), edition: THIS_EDITION, hostGuest: hostGuestFlag });
 }
 
 async function handleHostMessage(peer: HostPeer, text: string) {

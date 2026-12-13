@@ -478,8 +478,13 @@ table.tchange-table{font-size:20px;font-family:var(--font-dot)}
 .tkeypad-keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .tkey{min-height:44px;padding:2px 1px;font-size:18px}
 .tkey-clear{grid-column:span 2;font-size:16px}
+/* パスワード入力（C07CF）: 伏せ字表示＋00無しの12キー（スマホ6列×2段） */
+.tpassword-value{letter-spacing:.35em;text-align:center}
+.tkeypad-keys.tpassword-keys{grid-template-columns:repeat(6,minmax(0,1fr))}
+.tpassword-keys .tkey-clear{grid-column:auto}
 @media (min-width:600px){
   .tkeypad-keys{grid-template-columns:repeat(13,minmax(0,1fr))}
+  .tkeypad-keys.tpassword-keys{grid-template-columns:repeat(12,minmax(0,1fr))}
   .tkey{min-height:46px}
   .tkey-clear{grid-column:auto}
 }
@@ -1150,3 +1155,6 @@ table.tsummary-compact th,table.tsummary-compact td{height:24px;padding:1px 6px;
   /* 上部帯の売上表示（売上 10,199,100円級）が切れないよう詰める */
   .ttop-clock-sub{font-size:11px;letter-spacing:-0.5px}
 }
+
+/* ゲスト制限で消したボタン: 場所だけ残してレイアウトを変えない */
+.tguest-hidden{visibility:hidden!important;pointer-events:none!important}

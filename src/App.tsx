@@ -60,9 +60,10 @@ import {
 } from './lib/store';
 import {
   clearDisconnectNotice, getPeerState, hostAcceptAnswerCode, hostCreateOfferCode,
-  hostDisconnectAll, subscribePeer,
+  hostDisconnectAll, setHostGuest, subscribePeer,
 } from './lib/peer';
 import { collectUserNames, membershipModesOf, unionNames, validateUserName } from './lib/users';
+import { PASSWORD_LENGTH, authKey, requiresPassword, verifyModePassword } from './lib/auth';
 import {
   UserManageOrigin,
   resolveUserEditSelection,
@@ -476,6 +477,114 @@ function useWakeLock(enabled: boolean) {
 }
 
 // ---------------- 共通部品 ----------------
+
+/**
+ * パスワード入力画面（C07CF、コミケ版のみ）。
+ * ゲスト以外のユーザーでログインする際、モード別パスワードを
+ * ソフトウェアテンキー（行先設定風キーパッド様式）で入力する。
+ * パスワードマネージャー非対応: input要素を使わず自前テンキーのみで
+ * 入力し、表示は伏せ字（●）にするため自動入力の対象にならない。
+ */
+function PasswordScreen(props: {
+  mode: ModeId;
+  userName: string;
+  onSuccess: () => void;
+  onClose: () => void;
+}) {
+  const [digits, setDigits] = useState('');
+  const [error, setError] = useState(false);
+  const append = (d: string) => {
+    setError(false);
+    setDigits((prev) => (prev.length < PASSWORD_LENGTH ? prev + d : prev));
+  };
+  const submit = () => {
+    if (verifyModePassword(props.mode, digits)) {
+      props.onSuccess();
+    } else {
+      setError(true);
+      setDigits('');
+      requestErrorBeep();
+    }
+  };
+  // PCの物理キーボードでも入力できるようにする（自動入力ではない手入力のみ）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) append(e.key);
+      else if (e.key === 'Backspace') { setError(false); setDigits((p) => p.slice(0, -1)); }
+      else if (e.key === 'Enter' && digits.length === PASSWORD_LENGTH) { e.preventDefault(); submit(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [digits, props.mode]);
+  const keys: { text: string; aria: string; act: () => void; cls?: string }[] = [
+    ...['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((d) => ({
+      text: d, aria: d, act: () => append(d),
+    })),
+    {
+      text: '←', aria: '1文字消去',
+      act: () => { setError(false); setDigits((p) => p.slice(0, -1)); },
+    },
+    {
+      text: 'クリア', aria: 'クリア', cls: 'tkey-clear',
+      act: () => { setError(false); setDigits(''); },
+    },
+  ];
+  return (
+    <FullScreen code="C07CF" title="パスワード入力" trackDirty={false} onClose={props.onClose}>
+      <ScreenBody>
+        <Box className="tpeer-layout">
+          <div className="ttable-wrap">
+            <table className="ttable tpeer-status" aria-label="ログイン対象">
+              <tbody>
+                <tr><th>モード</th><td>{MODES[props.mode].label}</td></tr>
+                <tr><th>ユーザー</th><td>{props.userName}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          {error && <Alert severity="error">パスワードが違います</Alert>}
+          <div className="tkeypad">
+            <div className="tkeypad-head">
+              <span className="tkeypad-label">パスワード</span>
+              <span
+                className="tkeypad-value tpassword-value"
+                aria-label={`パスワード ${digits.length}桁入力済み`}
+              >
+                {'●'.repeat(digits.length)}{'○'.repeat(PASSWORD_LENGTH - digits.length)}
+              </span>
+            </div>
+            <div className="tkeypad-keys tpassword-keys">
+              {keys.map((k) => (
+                <button
+                  key={k.text}
+                  type="button"
+                  className={['tbtn', 'tkey', k.cls ?? ''].join(' ')}
+                  aria-label={k.aria}
+                  onClick={k.act}
+                >
+                  {k.text}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Box>
+      </ScreenBody>
+      <ScreenNote>モードのパスワード（{PASSWORD_LENGTH}桁）を入力してください。ゲストはパスワード不要です。</ScreenNote>
+      <ConfirmGuide action="ログイン" />
+      <ScreenActions>
+        <Button onClick={props.onClose}>戻る</Button>
+        <Box sx={{ flex: 1 }} />
+        <Button
+          className={digits.length === PASSWORD_LENGTH ? 'tbtn-set-blink' : undefined}
+          disabled={digits.length !== PASSWORD_LENGTH}
+          onClick={submit}
+        >
+          ログイン
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
 
 function CountsEditor(props: {
   value: Counts;
@@ -2590,7 +2699,7 @@ function PeerQrScanner(props: {
   );
 }
 
-function PeerScreen(props: { origin: PeerOrigin; onClose: () => void; onNotice: (s: string) => void }) {
+function PeerScreen(props: { origin: PeerOrigin; onClose: () => void; onNotice: (s: string) => void; isGuest?: boolean }) {
   const [, setTick] = useState(0);
   useEffect(() => subscribePeer(() => setTick((t) => t + 1)), []);
   const peer = getPeerState();
@@ -3048,6 +3157,12 @@ export default function App() {
   // （正のデータは選択中のモードによらずコミケ版全体のため）。
   const [peerOrigin, setPeerOrigin] = useState<PeerOrigin | null>(null);
   const peerOpen = peerOrigin !== null;
+  // モード別パスワード認証（コミケ版のみ）。認証済み状態はメモリ内のみで
+  // 保持し、localStorage等へ保存しないため、再読み込み時は再入力になる。
+  // 保存済み選択で直接メニューに入る場合も、ゲスト以外はまずパスワード画面。
+  const [authedKey, setAuthedKey] = useState<string | null>(null);
+  // ユーザー選択で次へを押した際のパスワード入力対象（nullで閉じている）
+  const [passwordTarget, setPasswordTarget] = useState<{ mode: ModeId; user: string } | null>(null);
   const [, setPeerTick] = useState(0);
   useEffect(() => subscribePeer(() => setPeerTick((t) => t + 1)), []);
   const peerState = getPeerState();
@@ -3173,6 +3288,8 @@ export default function App() {
   const archivedUsers = mode ? getArchivedUsers(mode) : [];
   const archivedNames = archivedUsers.map((u) => u.name);
   const isGuest = user === GUEST_NAME;
+  // 親機として連携する際、自分のゲスト状態を子機へ伝える
+  useEffect(() => { setHostGuest(isGuest); }, [isGuest]);
   const selectableNames = (names: string[]) =>
     names.filter((n) => n !== GUEST_NAME && !archivedNames.includes(n));
   const dialogUsers = selectableNames(
@@ -3200,6 +3317,7 @@ export default function App() {
     if (user === GUEST_NAME) return;
     if (archivedNames.includes(user)) {
       // 他端末で自分がアーカイブされたら未選択に戻して選び直す
+      setAuthedKey(null);
       setSelection({ mode, user: null, eventId });
       setSetupFromMenu(true);
       setSetupStep('user');
@@ -3209,6 +3327,8 @@ export default function App() {
     if (savedUserNames.includes(user)) return;
     const renamed = usersState.users.find((u) => (u.previousNames ?? []).includes(user));
     if (renamed) {
+      // 認証済みのまま改名に追随する（再入力は求めない）
+      setAuthedKey((prev) => (prev === authKey(mode, user) ? authKey(mode, renamed.name) : prev));
       setSelection({ mode, user: renamed.name, eventId });
       setNotice(`ユーザー名が「${renamed.name}」に変更されました`);
     }
@@ -3255,6 +3375,15 @@ export default function App() {
   const effectiveStep: SetupStep =
     setupStep ??
     (!mode ? 'mode' : !eventId || (eventsState.loaded && !currentEvent) ? 'event' : !user ? 'user' : null);
+
+  // パスワード画面の対象: ユーザー選択から開いたもの、または保存済み選択で
+  // 直接メニューへ入ろうとした際の未認証ユーザー（再読み込み時は毎回ここを通る）。
+  // 選択フロー中（effectiveStepあり）は表示しない。
+  const lockTarget = passwordTarget
+    ?? (!effectiveStep && mode && eventId && requiresPassword(user)
+      && authedKey !== authKey(mode, user as string)
+      ? { mode, user: user as string }
+      : null);
 
   // 選択画面に入ったら保存済み選択を初期選択状態にする
   useEffect(() => {
@@ -3329,6 +3458,11 @@ export default function App() {
     });
     setPendingUser(resolved.pendingUser);
     if (resolved.currentUser !== user) {
+      // 自分の改名なら認証済み状態も新名へ移す。除外（null）なら認証も外す
+      setAuthedKey((prev) => {
+        if (!user || prev !== authKey(mode, user)) return prev;
+        return resolved.currentUser ? authKey(mode, resolved.currentUser) : null;
+      });
       setSelection({ mode, user: resolved.currentUser, eventId });
     }
     if (resolved.selfExcluded) {
@@ -3359,6 +3493,7 @@ export default function App() {
     }
     if (pendingUser === target.name) setPendingUser(null);
     if (user === target.name) {
+      setAuthedKey(null);
       setSelection({ mode, user: null, eventId });
       setUserManageOpen(false);
       setUserNameScreen(null);
@@ -3450,6 +3585,18 @@ export default function App() {
     lowCashPrevRef.current = lowCash;
   }, [lowCash]);
 
+  // ゲスト制限ガード: ボタンを消すだけでなく、直接遷移・状態残留でも
+  // 不可機能（頒布物/レジ金/ユーザー管理/イベント作成/取消/入出金等）に入れない。
+  // 可能: レジ打ち・履歴閲覧・端末連携・イベント選択・集計閲覧。
+  useEffect(() => {
+    if (!isGuest) return;
+    if (tab === 'items' || tab === 'cash') setTab('menu');
+    setReserveOpen(false); setWithdrawOpen(false); setAdjustOpen(false);
+    setTransferOpen(false); setSettlementPay(null); setItemScreen(null);
+    setEventScreenOpen(false); setCancelTarget(null);
+    setUserManageOpen(false); setUserNameScreen(null);
+  }, [isGuest, tab]);
+
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
     <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', width: '100%', px: { xs: 1, md: 2 }, py: 1 }}>
@@ -3501,7 +3648,7 @@ export default function App() {
                         transition
                         aria-label={`${u.name} の名前を変更`}
                         onClick={() => setUserNameScreen({ target: u, selectAfter: false })}
-                        className="tedit-btn tuser-edit-btn" sx={{ position: 'absolute', top: 4, right: 4 }}
+                        className={`tedit-btn tuser-edit-btn${isGuest ? ' tguest-hidden' : ''}`} sx={{ position: 'absolute', top: 4, right: 4 }}
                       >
                         <EditIcon />
                       </IconButton>
@@ -3518,14 +3665,16 @@ export default function App() {
                 onClick={() => setPendingUser(pendingUser === GUEST_NAME ? null : GUEST_NAME)}
               >
                 <span>{GUEST_NAME}</span>
-                <span className="tchoice-sub">入出金不可</span>
+                <span className="tchoice-sub">機能制限あり</span>
               </Button>
             </Grid>
             )}
             {setupUserPager.end > usersState.users.length + 1 && (
             <Grid size={{ xs: 6, sm: 4 }}>
               <Button
-                className="tchoice-btn"
+                className={`tchoice-btn${isGuest ? ' tguest-hidden' : ''}`}
+                aria-hidden={isGuest || undefined}
+                disabled={isGuest}
                 onClick={() => setUserNameScreen({ target: null, selectAfter: true })}
               >
                 ＋ ユーザー追加
@@ -3534,7 +3683,7 @@ export default function App() {
             )}
           </Grid>
           {!usersState.loaded && <ScreenNote>読み込み中…</ScreenNote>}
-          <ScreenNote>ゲストは登録不要で会計できますが、予備金追加・出金などの現金入出金はできません。</ScreenNote>
+          <ScreenNote>ゲスト以外はモードのパスワード入力が必要です。ゲストはレジ打ち・履歴閲覧・端末連携・イベント選択・集計のみ利用できます。</ScreenNote>
           <ConfirmGuide verb="選択後" action="次へ" />
           </Box>
           </Box>
@@ -3597,6 +3746,8 @@ export default function App() {
   const confirmSetup = () => {
     if (effectiveStep === 'mode' && pendingMode) {
       if (pendingMode !== mode) {
+        // モードを変えたら認証も外す（戻って同じユーザーでも再入力）
+        setAuthedKey(null);
         setSelection({ mode: pendingMode, user: null, eventId: null });
         setCart({});
       }
@@ -3613,6 +3764,13 @@ export default function App() {
         setSetupStep('user');
       }
     } else if (effectiveStep === 'user' && mode && pendingUser) {
+      if (requiresPassword(pendingUser) && authedKey !== authKey(mode, pendingUser)) {
+        // ゲスト以外はモード別パスワード入力を経てからログインする
+        // （ユーザー切替時も同様。同セッションで認証済みの同一ユーザーは除く）
+        setPasswordTarget({ mode, user: pendingUser });
+        return;
+      }
+      if (!requiresPassword(pendingUser)) setAuthedKey(null);
       setSelection({ mode, user: pendingUser, eventId: selection.eventId });
       setSetupStep(null);
       setSetupFromMenu(false);
@@ -3654,12 +3812,14 @@ export default function App() {
           <Button onClick={() => setPeerOrigin('setup')}>端末連携</Button>
         )}
         {effectiveStep === 'user' && (
-          <Button onClick={() => openUserManage('user')}>ユーザー管理</Button>
+          <Button className={isGuest ? 'tguest-hidden' : undefined} aria-hidden={isGuest || undefined} disabled={isGuest} onClick={() => openUserManage('user')}>ユーザー管理</Button>
         )}
         {effectiveStep === 'event' && (
           <Button
             variant="contained"
-            className={eventsState.events.filter((e) => !e.archived).length === 0 ? 'tbtn-set-blink' : undefined}
+            className={`${eventsState.events.filter((e) => !e.archived).length === 0 && !isGuest ? 'tbtn-set-blink' : ''}${isGuest ? ' tguest-hidden' : ''}`}
+            aria-hidden={isGuest || undefined}
+            disabled={isGuest}
             onClick={() => setEventScreenOpen(true)}
           >
             ＋ イベントを作成
@@ -3729,7 +3889,7 @@ export default function App() {
     <Box component="footer" aria-label="下部帯" className="tbottom-band">
       <Button
         className="tbottom-btn"
-        disabled={!setupComplete}
+        disabled={!setupComplete || Boolean(lockTarget)}
         aria-current={!effectiveStep && !subScreenOpen && qtyTargetId === null && tab === 'menu' ? 'page' : undefined}
         onClick={() => goBottom('menu')}
       >
@@ -3737,7 +3897,7 @@ export default function App() {
       </Button>
       <Button
         className="tbottom-btn tbottom-btn-register"
-        disabled={!setupComplete}
+        disabled={!setupComplete || Boolean(lockTarget)}
         aria-current={!effectiveStep && !subScreenOpen && qtyTargetId === null && tab === 'register' ? 'page' : undefined}
         onClick={() => goBottom('register')}
       >
@@ -3856,11 +4016,11 @@ export default function App() {
           <Grid container spacing={3} className="tmenu-grid">
             {([
               { label: 'レジ', onClick: () => setTab('register') },
-              { label: '頒布物', onClick: () => setTab('items') },
-              { label: 'レジ金', onClick: () => setTab('cash') },
+              { label: '頒布物', guestHidden: true, onClick: () => setTab('items') },
+              { label: 'レジ金', guestHidden: true, onClick: () => setTab('cash') },
               { label: '履歴', onClick: () => setTab('history') },
               { label: '集計・精算', onClick: () => { summaryPagerRaw.setPage(0); setTab('summary'); } },
-              { label: 'ユーザー管理', onClick: () => openUserManage('menu') },
+              { label: 'ユーザー管理', guestHidden: true, onClick: () => openUserManage('menu') },
               {
                 label: 'イベント選択',
                 onClick: () => { setSetupFromMenu(true); setSetupEventOnly(true); setSetupStep('event'); },
@@ -3869,21 +4029,25 @@ export default function App() {
               ...(isDemo ? [{
                 label: 'デモ初期化',
                 danger: true,
+                guestHidden: true,
                 onClick: () => { resetDemo(); setCart({}); setNotice('デモデータを初期化しました'); },
               }] : []),
-            ] as { label: string; danger?: boolean; onClick: () => void }[]).map((item) => (
+            ] as { label: string; danger?: boolean; guestHidden?: boolean; onClick: () => void }[]).map((item) => (
               <Grid key={item.label} size={{ xs: 6, md: 4 }}>
                 <Button
                   fullWidth
                   color={item.danger ? 'error' : undefined}
                   onClick={() => blinkThen(item.onClick)}
-                  className="tmenu-btn"
+                  aria-hidden={isGuest && item.guestHidden ? true : undefined}
+                  disabled={isGuest && item.guestHidden}
+                  className={`tmenu-btn${isGuest && item.guestHidden ? ' tguest-hidden' : ''}`}
                 >
                   {item.label}
                 </Button>
               </Grid>
             ))}
           </Grid>
+          {isGuest && <ScreenNote>ゲストはレジ打ち・履歴閲覧・端末連携・イベント選択・集計のみ利用できます。</ScreenNote>}
           </Box>
         )}
 
@@ -4095,7 +4259,7 @@ export default function App() {
               </div>
             </Box>
             {isGuest && (
-              <ScreenNote>ゲストは予備金追加・出金・調整・受け渡し（現金入出金）ができません。</ScreenNote>
+              <ScreenNote>ゲストはレジ金を利用できません。</ScreenNote>
             )}
             <Box className="toperation-row tcash-actions">
               <PageNav pager={cashPager} />
@@ -4124,7 +4288,7 @@ export default function App() {
                     divider
                     secondaryAction={
                       e.type !== 'cancel' && !cancelled ? (
-                        <Button size="small" color="error" disabled={isGuest && e.type !== 'sale'} onClick={() => setCancelTarget(e)}>
+                        <Button size="small" color="error" className={isGuest ? 'tguest-hidden' : undefined} aria-hidden={isGuest || undefined} disabled={isGuest} onClick={() => setCancelTarget(e)}>
                           取消
                         </Button>
                       ) : undefined
@@ -4157,12 +4321,12 @@ export default function App() {
               <ScreenNote>まだ記録がありません。</ScreenNote>
             )}
             {isGuest && (
-              <ScreenNote>ゲストは会計以外の記録（予備金・出金・調整・受け渡し）を取り消せません。</ScreenNote>
+              <ScreenNote>ゲストは履歴の閲覧のみで、記録取消・CSV書き出しはできません。</ScreenNote>
             )}
             <Box className="toperation-row">
               <PageNav pager={historyPager} />
               <Box sx={{ flex: 1 }} />
-              <Button className="tcsv-btn" onClick={downloadCsv} disabled={eventData.entries.length === 0}>
+              <Button className={`tcsv-btn${isGuest ? ' tguest-hidden' : ''}`} aria-hidden={isGuest || undefined} onClick={downloadCsv} disabled={isGuest || eventData.entries.length === 0}>
                 ↓ 複式簿記CSV
               </Button>
             </Box>
@@ -4376,7 +4540,7 @@ export default function App() {
             )}
             </Box>
             {isGuest && (
-              <ScreenNote>ゲストは精算支払い・団体間調整（現金入出金）ができません。</ScreenNote>
+              <ScreenNote>ゲストは集計の閲覧のみで、精算支払い・団体間調整はできません。</ScreenNote>
             )}
             <Box className="toperation-row tsummary-actions">
               <PageNav pager={summaryPager} />
@@ -4385,6 +4549,8 @@ export default function App() {
                 <>
                   <Button
                     variant="contained"
+                    className={isGuest ? 'tguest-hidden' : undefined}
+                    aria-hidden={isGuest || undefined}
                     disabled={isGuest || (agg.users[summaryPage.user]?.allocation ?? 0) <= 0}
                     onClick={() => setSettlementPay({
                       user: summaryPage.user,
@@ -4396,6 +4562,8 @@ export default function App() {
                   </Button>
                   <Button
                     variant="outlined"
+                    className={isGuest ? 'tguest-hidden' : undefined}
+                    aria-hidden={isGuest || undefined}
                     disabled={isGuest || (agg.users[summaryPage.user]?.allocation ?? 0) <= 0}
                     onClick={() => setSettlementPay({
                       user: summaryPage.user,
@@ -4419,14 +4587,37 @@ export default function App() {
   );
 
   const subScreenOpen = Boolean(
+    lockTarget ||
     checkoutOpen || confirmOpen || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
     settlementPay || itemScreen || eventScreenOpen || cancelTarget ||
     userNameScreen || userManageOpen || peerOpen,
   );
   const renderSubScreen = () => (
     <>
+  {lockTarget && (
+    <PasswordScreen
+      key={`${lockTarget.mode}:${lockTarget.user}`}
+      mode={lockTarget.mode}
+      userName={lockTarget.user}
+      onSuccess={() => {
+        setAuthedKey(authKey(lockTarget.mode, lockTarget.user));
+        setSelection({ mode: lockTarget.mode, user: lockTarget.user, eventId: selection.eventId });
+        setPasswordTarget(null);
+        setSetupStep(null);
+        setSetupFromMenu(false);
+        setSetupEventOnly(false);
+        setTab('menu');
+      }}
+      onClose={() => {
+        // 戻る: ユーザー選択へ（ゲスト等を選び直せる）
+        setPasswordTarget(null);
+        setSetupEventOnly(false);
+        setSetupStep('user');
+      }}
+    />
+  )}
   {peerOpen && (
-    <PeerScreen origin={peerOrigin ?? 'menu'} onClose={() => setPeerOrigin(null)} onNotice={setNotice} />
+    <PeerScreen isGuest={isGuest} origin={peerOrigin ?? 'menu'} onClose={() => setPeerOrigin(null)} onNotice={setNotice} />
   )}
   {confirmOpen && user && eventId && (
     <CartConfirmScreen
@@ -4727,6 +4918,7 @@ export default function App() {
         userNameScreen ? 'user-name' : '',
         userManageOpen ? 'user-manage' : '',
         peerOpen ? 'peer' : '',
+        lockTarget ? 'password' : '',
       ].join(':')
     : screenKey;
   const renderShell = () => (
