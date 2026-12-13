@@ -1039,6 +1039,12 @@ export function PriceField(
     label: string; value: number; code?: string;
     /** テンキー画面のタイトル（省略時はlabel） */
     title?: string;
+    /** 無効時はテンキーを開かない（凹み＋音のみ） */
+    disabled?: boolean;
+    /** 値欄の表示（省略時は「○○円」。無料配布時など） */
+    displayValue?: string;
+    /** 値セル内の副セル（無料配布トグルなど） */
+    extra?: React.ReactNode;
     onChange: (value: number) => void;
   },
 ) {
@@ -1123,8 +1129,12 @@ export function PriceField(
   return (
     <SettingRow
       label={props.label}
-      value={`${props.value.toLocaleString()}円`}
-      ariaLabel={`${props.label} ${props.value.toLocaleString()}円。押してテンキーで変更`}
+      value={props.displayValue ?? `${props.value.toLocaleString()}円`}
+      disabled={props.disabled}
+      extra={props.extra}
+      ariaLabel={props.disabled
+        ? `${props.label} ${props.displayValue ?? `${props.value.toLocaleString()}円`}`
+        : `${props.label} ${props.value.toLocaleString()}円。押してテンキーで変更`}
       onOpen={() => {
         setPending(props.value);
         setOpen(true);

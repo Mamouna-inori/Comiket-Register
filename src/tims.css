@@ -645,7 +645,8 @@ table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
   width:44px;min-width:44px;min-height:46px;height:46px;padding:0;margin:2px;
 }
 /* 在庫無制限トグルは在庫数行の副セル内に統合（表の外に浮かせない） */
-.tsetting-stock-ctrl .tsetting-unlimited{
+.tsetting-stock-ctrl .tsetting-unlimited,
+.tsetting-stock-ctrl .tsetting-free{
   flex:1;min-width:0;min-height:46px;height:46px;margin:2px 2px 2px 0;
   padding:2px 8px;gap:8px;font-size:15px;white-space:nowrap;
 }
@@ -663,7 +664,8 @@ table.tsummary-compact th,table.tsummary-compact td{height:22px;padding:0 6px}
   .tsetting-btncell{width:100px}
   .tsetting-label{font-size:16px}
   .tsetting-stock-ctrl .ticon-btn{width:40px;min-width:40px}
-  .tsetting-stock-ctrl .tsetting-unlimited{font-size:14px;padding:2px 4px;gap:4px}
+  .tsetting-stock-ctrl .tsetting-unlimited,
+.tsetting-stock-ctrl .tsetting-free{font-size:14px;padding:2px 4px;gap:4px}
 }
 /* ---- 下部帯の状態ラベル（10-300形: 灰色表示行の中の緑地「オンライン」） ---- */
 .tmsg-label{

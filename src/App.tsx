@@ -1557,6 +1557,12 @@ function ItemScreen(props: {
   const [name, setName] = useState(props.initial?.name ?? '');
   const [price, setPrice] = useState(props.initial?.price ?? (isSet ? 0 : 1000));
   const [priceTouched, setPriceTouched] = useState(props.initial !== null);
+  // 無料配布トグル: ONで価格0円（保存はprice=0のまま）。
+  // 既存品が0円ならON表示。ON前の価格と自動追随状態を保持しOFFで復元する
+  const [free, setFree] = useState(props.initial != null && props.initial.price === 0);
+  const [priceBeforeFree, setPriceBeforeFree] = useState<
+    { price: number; touched: boolean } | null
+  >(null);
   const [unlimited, setUnlimited] = useState(props.initial != null && props.initial.stock == null);
   const [stock, setStock] = useState(props.initial?.stock ?? 10);
   const [recipients, setRecipients] = useState<string[]>(
@@ -1632,10 +1638,41 @@ function ItemScreen(props: {
             title={isSet ? 'セット価格設定' : '価格設定'}
             code="C07AB"
             value={price}
+            disabled={free}
+            displayValue={free ? '無料配布' : undefined}
             onChange={(v) => {
               setPriceTouched(true);
               setPrice(v);
+              // テンキーで0円にしたら無料配布ONと整合させる
+              setFree(v === 0);
+              setPriceBeforeFree(null);
             }}
+            extra={
+              <span className="tsetting-stock-ctrl">
+                <ToggleButton
+                  className="tsetting-free"
+                  checked={free} label="無料配布"
+                  onChange={(on) => {
+                    if (on) {
+                      setPriceBeforeFree({ price, touched: priceTouched });
+                      setPrice(0);
+                      // 無料配布中は構成品合計へ追随させない
+                      setPriceTouched(true);
+                      setFree(true);
+                    } else {
+                      setFree(false);
+                      if (priceBeforeFree) {
+                        setPriceTouched(priceBeforeFree.touched);
+                        // 自動追随だった場合は現在の構成品合計へ戻す
+                        setPrice(priceBeforeFree.touched ? priceBeforeFree.price : componentTotal);
+                        setPriceBeforeFree(null);
+                      }
+                      // 元々0円（既存品・テンキー0円設定）は0円のまま
+                    }
+                  }}
+                />
+              </span>
+            }
           />
           {isSet ? (
             <>
