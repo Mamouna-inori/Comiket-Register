@@ -55,6 +55,10 @@ import {
   writeItem,
   writeTransferPair,
 } from './lib/store';
+import {
+  clearDisconnectNotice, getPeerState, hostAcceptAnswerCode, hostCreateOfferCode,
+  hostDisconnectAll, subscribePeer,
+} from './lib/peer';
 import { collectUserNames, membershipModesOf, unionNames, validateUserName } from './lib/users';
 import {
   UserManageOrigin,
@@ -2353,6 +2357,546 @@ function EventScreen(props: {
   );
 }
 
+// ---- 端末連携（コミケ版は親機専用） ----
+// コミケ版（Firebase）を親機、ローカル版（TIMSレジ）を子機にする
+// WebRTC手動ペアリング。子機・サーバー接続は選べず、押すと
+// エラーメッセージで弾く（逆接続不可）。画面構成はローカル版と同じく
+// 役割選択→段階画面の1画面1目的、進捗は黒地白罫線表。
+type PeerView = 'select' | 'host' | 'guide';
+type PeerOrigin = 'setup' | 'menu';
+type GuideTopic = 'host' | 'child' | 'notes';
+
+const PEER_CHILD_ERROR =
+  'コミケ版は親機専用です。子機・サーバー接続はローカル版（TIMSレジ）で使ってください' +
+  '（コミケ版を親機、ローカル版を子機にして接続してください）';
+
+const GUIDE_TOPICS: { id: GuideTopic; label: string; desc: string }[] = [
+  { id: 'host', label: 'WebRTC 親機の手順', desc: 'コード発行から接続まで' },
+  { id: 'child', label: 'ローカル版子機の手順', desc: '子機側の操作' },
+  { id: 'notes', label: '回線と注意', desc: '推奨構成と制約' },
+];
+
+/** 手順表: 現在の段階の行を黄色（選択セル様式）で示す */
+function PeerSteps(props: { steps: string[]; current: number }) {
+  return (
+    <table className="ttable tpeer-steps" aria-label="手順">
+      <tbody>
+        {props.steps.map((s, i) => (
+          <tr key={s} className={i + 1 === props.current ? 'tpeer-step-current' : undefined}>
+            <th className="tpeer-step-no">{i + 1}</th>
+            <td>{s}{i + 1 < props.current ? '（済）' : ''}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** 接続コード／応答コードのQR表示。長すぎて描けない場合は注記を出す */
+function PeerQrView(props: { text: string; label: string }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    if (!props.text || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    // QR生成ライブラリは連携画面でだけ要るので遅延読み込みする
+    import('qrcode')
+      .then((mod) => mod.default.toCanvas(canvas, props.text, {
+        errorCorrectionLevel: 'M',
+        margin: 2,
+        width: 320,
+        color: { dark: '#000000', light: '#ffffff' },
+      }))
+      .catch(() => setFailed(true));
+  }, [props.text]);
+  if (!props.text) return null;
+  if (failed) {
+    return (
+      <ScreenNote>
+        コードが長くQR表示できません。下のコピー＆貼り付けで渡してください。
+      </ScreenNote>
+    );
+  }
+  return (
+    <Box className="tpeer-qr-wrap">
+      <canvas ref={canvasRef} className="tpeer-qr" role="img" aria-label={`${props.label}のQRコード`} />
+      <ScreenNote>相手の端末で「QRコードを読み取る」からこのQRを読み取ってください。</ScreenNote>
+    </Box>
+  );
+}
+
+interface BarcodeDetectorLike {
+  detect: (source: CanvasImageSource) => Promise<{ rawValue?: string }[]>;
+}
+
+/**
+ * カメラでQRを読み取る。BarcodeDetector対応ブラウザではそれを、
+ * 非対応ではjsQRで映像フレームを解析する。権限拒否・非対応時は
+ * エラー表示してコピー＆貼り付けへ自然に戻れる。
+ */
+function PeerQrScanner(props: {
+  label: string;
+  onResult: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [error, setError] = useState('');
+  const doneRef = useRef(false);
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let raf = 0;
+    let stopped = false;
+    const canvas = document.createElement('canvas');
+    const Detector = (window as unknown as {
+      BarcodeDetector?: new (opts?: { formats?: string[] }) => BarcodeDetectorLike;
+    }).BarcodeDetector;
+    const detector = Detector ? new Detector({ formats: ['qr_code'] }) : null;
+    const finish = (text: string) => {
+      if (doneRef.current) return;
+      doneRef.current = true;
+      props.onResult(text.trim());
+    };
+    const tick = async () => {
+      if (stopped || doneRef.current) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        try {
+          if (detector) {
+            const codes = await detector.detect(video);
+            const value = codes.find((c) => c.rawValue)?.rawValue;
+            if (value) { finish(value); return; }
+          } else {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(video, 0, 0);
+              const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const { default: jsQR } = await import('jsqr');
+              const found = jsQR(img.data, img.width, img.height);
+              if (found?.data) { finish(found.data); return; }
+            }
+          }
+        } catch { /* 次フレームで再試行 */ }
+      }
+      raf = requestAnimationFrame(() => { void tick(); });
+    };
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('このブラウザではカメラを使えません');
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' }, audio: false,
+        });
+        if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        raf = requestAnimationFrame(() => { void tick(); });
+      } catch (e) {
+        setError(
+          'カメラを使えませんでした（権限拒否または非対応）。' +
+          '下の欄へコピー＆貼り付けで渡してください。' +
+          (e instanceof Error && e.message ? `（${e.message}）` : ''),
+        );
+      }
+    })();
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <Box className="tpeer-qr-wrap">
+      {error ? <Alert severity="error">{error}</Alert> : (
+        <>
+          <video ref={videoRef} className="tpeer-qr-video" playsInline muted
+            aria-label={`${props.label}のQR読み取りカメラ`} />
+          <ScreenNote>{props.label}のQRコードをカメラに写してください。</ScreenNote>
+        </>
+      )}
+      <Box className="tpeer-btn-row">
+        <Button onClick={props.onCancel}>QR読み取りをやめる</Button>
+      </Box>
+    </Box>
+  );
+}
+
+function PeerScreen(props: { origin: PeerOrigin; onClose: () => void; onNotice: (s: string) => void }) {
+  const [, setTick] = useState(0);
+  useEffect(() => subscribePeer(() => setTick((t) => t + 1)), []);
+  const peer = getPeerState();
+  const [view, setView] = useState<PeerView>(() =>
+    getPeerState().role === 'host' ? 'host' : 'select');
+  const [pendingView, setPendingView] = useState<'host' | 'guide' | null>(null);
+  const [guideTopic, setGuideTopic] = useState<GuideTopic | null>(null);
+  const [pendingGuide, setPendingGuide] = useState<GuideTopic | null>(null);
+  // 段階: 親機 1発行→2渡す→3応答貼付→4完了
+  const [hostStep, setHostStep] = useState(() => (getPeerState().role === 'host' ? 4 : 1));
+  const [offerCode, setOfferCode] = useState('');
+  const [answerInput, setAnswerInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [guideReturn, setGuideReturn] = useState<PeerView | null>(null);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setLocalError('');
+    try { await fn(); } catch (e) {
+      setLocalError(e instanceof Error ? e.message : String(e));
+      requestErrorBeep();
+    } finally { setBusy(false); }
+  };
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      props.onNotice(`${label}をコピーしました`);
+    } catch {
+      setLocalError('コピーできませんでした。長押し等で選択してコピーしてください');
+    }
+  };
+  const goView = (v: PeerView) => { setLocalError(''); setView(v); triggerScanTransition(); };
+  const goHostStep = (n: number) => { setHostStep(n); triggerScanTransition(); };
+  // 子機・サーバー接続を選ぼうとしたらエラーメッセージで弾く
+  const rejectChild = () => {
+    setPendingView(null);
+    setLocalError(PEER_CHILD_ERROR);
+    requestErrorBeep();
+  };
+
+  const roleLabel = peer.role === 'host'
+    ? `親機（子機${peer.peerCount}台接続中${peer.pendingCount ? `・接続待ち${peer.pendingCount}枠` : ''}）`
+    : '未接続（コミケ版のデータ）';
+  const title = view === 'host' ? '端末連携 親機'
+    : view === 'guide' ? '端末連携 設定方法'
+    : '端末連携';
+  const statusTable = (
+    <table className="ttable tpeer-status">
+      <tbody>
+        <tr><th>状態</th><td>{roleLabel}</td></tr>
+        {peer.status && <tr><th>案内</th><td>{peer.status}</td></tr>}
+      </tbody>
+    </table>
+  );
+  const errorAlert = (localError || peer.error) ? (
+    <Alert severity="error">{localError || peer.error}</Alert>
+  ) : null;
+  const backToSelect = (
+    <Button className="tbtn-stage-back" onClick={() => goView('select')}>戻る</Button>
+  );
+  const guideLink = (topic: GuideTopic, from: PeerView) => (
+    <Box className="tpeer-btn-row">
+      <Button onClick={() => {
+        setGuideReturn(from);
+        setGuideTopic(topic);
+        goView('guide');
+      }}>
+        この方式の設定方法を見る
+      </Button>
+    </Box>
+  );
+
+  // ---------- 方式・役割の選択（親機のみ可） ----------
+  if (view === 'select') {
+    const options: { id: string; label: string; desc: string; action: () => void; selected: boolean }[] = [
+      {
+        id: 'host', label: 'WebRTC 親機', desc: 'コミケ版のデータが正（子機はローカル版）',
+        selected: pendingView === 'host',
+        action: () => setPendingView(pendingView === 'host' ? null : 'host'),
+      },
+      {
+        id: 'child', label: 'WebRTC 子機', desc: 'コミケ版では使えません',
+        selected: false, action: rejectChild,
+      },
+      {
+        id: 'server', label: '親機サーバーへ接続', desc: 'コミケ版では使えません',
+        selected: false, action: rejectChild,
+      },
+      {
+        id: 'guide', label: '設定方法', desc: '手順と推奨構成',
+        selected: pendingView === 'guide',
+        action: () => setPendingView(pendingView === 'guide' ? null : 'guide'),
+      },
+    ];
+    return (
+      <FullScreen code="C07CC" title={title} trackDirty={false} onClose={props.onClose}>
+        <ScreenBody>
+          <div className="tpeer-layout">
+            {statusTable}
+            {errorAlert}
+            <Box className="tsetup-unit">
+              <Grid container spacing={1}>
+                {options.map((o) => (
+                  <Grid key={o.id} size={{ xs: 12, sm: 6 }}>
+                    <Button
+                      className={o.selected ? 'tchoice-btn tpeer-choice tbtn-immediate tbtn-selected' : 'tchoice-btn tpeer-choice tbtn-immediate'}
+                      aria-pressed={o.selected}
+                      onClick={() => { setLocalError(''); o.action(); }}
+                    >
+                      <span>{o.label}</span>
+                      <span className="tpeer-choice-desc">{o.desc}</span>
+                    </Button>
+                  </Grid>
+                ))}
+              </Grid>
+              <ScreenNote>
+                コミケ版は親機専用です。ローカル版（TIMSレジ）を子機にして接続してください。
+                子機の書き込みはこの端末経由でコミケ版へ反映されます。
+                {props.origin === 'setup' && (
+                  <>初期選択からでも親機にできます（正のデータは選択中のモードによらずコミケ版全体です）。</>
+                )}
+              </ScreenNote>
+              <ConfirmGuide verb="選択後" action="次へ" />
+            </Box>
+          </div>
+        </ScreenBody>
+        <ScreenActions>
+          <Button onClick={props.onClose}>戻る</Button>
+          <Box sx={{ flex: 1 }} />
+          <Button
+            className={pendingView ? 'tbtn-set-blink' : undefined}
+            disabled={!pendingView}
+            onClick={() => {
+              if (!pendingView) return;
+              if (pendingView === 'guide') { setGuideReturn(null); setGuideTopic(null); }
+              goView(pendingView);
+            }}
+          >
+            次へ
+          </Button>
+        </ScreenActions>
+      </FullScreen>
+    );
+  }
+
+  // ---------- WebRTC 親機 ----------
+  if (view === 'host') {
+    const steps = ['接続コードを発行する', '子機へ接続コードを渡す', '子機の応答コードを貼り付ける', '接続完了'];
+    return (
+      <FullScreen code="C07CC" title={title} trackDirty={false} onClose={props.onClose}>
+        <ScreenBody>
+          <div className="tpeer-layout">
+            {statusTable}
+            <PeerSteps steps={steps} current={hostStep} />
+            {guideLink('host', 'host')}
+            {errorAlert}
+            {hostStep === 1 && (
+              <>
+                <ScreenNote>
+                  コミケ版のデータが正になります。子機（ローカル版）1台につき接続コードを1つ発行してください。
+                </ScreenNote>
+                <Box className="tpeer-btn-row">
+                  <Button
+                    variant="contained" className="tbtn-set-blink"
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      setOfferCode(await hostCreateOfferCode());
+                      goHostStep(2);
+                    })}
+                  >
+                    接続コードを発行
+                  </Button>
+                </Box>
+              </>
+            )}
+            {hostStep === 2 && (
+              <>
+                <PeerQrView text={offerCode} label="接続コード" />
+                <textarea className="tpeer-code" readOnly value={offerCode} rows={5}
+                  aria-label="接続コード（子機へ渡す）" onFocus={(e) => e.target.select()} />
+                <Box className="tpeer-btn-row">
+                  <Button onClick={() => copyText(offerCode, '接続コード')}>接続コードをコピー</Button>
+                </Box>
+                <ScreenNote>
+                  子機（ローカル版）でQRを読み取るか、コピーしてメッセージ等で子機へ送ってください。
+                  コードを知る端末だけが接続でき、データは端末間を直接流れます。
+                </ScreenNote>
+              </>
+            )}
+            {hostStep === 3 && (
+              <>
+                {scanning ? (
+                  <PeerQrScanner label="応答コード" onCancel={() => setScanning(false)}
+                    onResult={(text) => {
+                      setScanning(false);
+                      setAnswerInput(text);
+                      run(async () => {
+                        await hostAcceptAnswerCode(text);
+                        setAnswerInput('');
+                        setOfferCode('');
+                        goHostStep(4);
+                      });
+                    }} />
+                ) : (
+                  <Box className="tpeer-btn-row">
+                    <Button variant="contained" onClick={() => setScanning(true)}>
+                      応答コードをQRで読み取る
+                    </Button>
+                  </Box>
+                )}
+                <textarea className="tpeer-code" value={answerInput} rows={5}
+                  aria-label="応答コード（子機から受け取る）"
+                  placeholder="子機の応答コードをここに貼り付け"
+                  onChange={(e) => setAnswerInput(e.target.value)} />
+                <ConfirmGuide verb="貼り付け後" action="応答コードで接続" />
+              </>
+            )}
+            {hostStep === 4 && (
+              <>
+                <ScreenNote>
+                  子機の書き込みはこの端末で適用され、コミケ版へ反映され、全子機へ配信されます。
+                  子機を増やす場合は「もう1台追加」から台数分繰り返してください。
+                  切断した子機は再ペアリングが必要です。
+                </ScreenNote>
+                <Box className="tpeer-btn-row">
+                  <Button onClick={() => { setOfferCode(''); setAnswerInput(''); goHostStep(1); }}>
+                    もう1台追加
+                  </Button>
+                  {peer.role === 'host' && (
+                    <Button color="error" onClick={() => {
+                      hostDisconnectAll();
+                      setOfferCode('');
+                      setAnswerInput('');
+                      goHostStep(1);
+                    }}>
+                      親機を終了
+                    </Button>
+                  )}
+                </Box>
+              </>
+            )}
+          </div>
+        </ScreenBody>
+        <ScreenActions>
+          {hostStep === 1 || hostStep === 4 ? backToSelect : (
+            <Button className="tbtn-stage-back" onClick={() => goHostStep(hostStep - 1)}>戻る</Button>
+          )}
+          <Box sx={{ flex: 1 }} />
+          {hostStep === 2 && (
+            <Button variant="contained" className="tbtn-set-blink" onClick={() => goHostStep(3)}>
+              子機へ渡した
+            </Button>
+          )}
+          {hostStep === 3 && (
+            <Button
+              variant="contained"
+              className={answerInput.trim() ? 'tbtn-set-blink' : undefined}
+              disabled={busy || !answerInput.trim()}
+              onClick={() => run(async () => {
+                await hostAcceptAnswerCode(answerInput);
+                setAnswerInput('');
+                setOfferCode('');
+                goHostStep(4);
+              })}
+            >
+              応答コードで接続
+            </Button>
+          )}
+        </ScreenActions>
+      </FullScreen>
+    );
+  }
+
+  // ---------- 設定方法（話題別） ----------
+  const guideRows: Record<GuideTopic, [string, string][]> = {
+    host: [
+      ['1', '「WebRTC 親機」を選び、接続コードを発行する（子機1台につき1つ）'],
+      ['2', '接続コードのQRを子機（ローカル版）で読み取る（またはコピーしてメッセージ等で送る）'],
+      ['3', '子機の応答コードQRを読み取る（または貼り付けて「応答コードで接続」）'],
+      ['4', '子機を増やす場合は「もう1台追加」から台数分繰り返す'],
+      ['正のデータ', 'コミケ版のデータ。子機の書き込みはこの端末経由でコミケ版へ反映され、全子機へ配信される'],
+    ],
+    child: [
+      ['1', '子機にする端末でローカル版（TIMSレジ）を開き、「端末連携」→「WebRTC 子機」を選ぶ'],
+      ['2', '親機（コミケ版）の接続コードQRを読み取る（または貼り付ける）'],
+      ['3', '応答コードを生成し、QRを親機で読み取ってもらう（またはコピーして送る）'],
+      ['4', '接続完了で子機は初期選択へ移る。まくｩｻｧ・矢切のモードを選んで使う'],
+      ['注意', 'コミケ版のモードは固定のため、子機からモード追加はできない'],
+    ],
+    notes: [
+      ['組み合わせ', 'コミケ版＝親機、ローカル版＝子機のみ。逆（ローカル版親機＋コミケ版子機）は不可'],
+      ['確実な回線', '同一Wi-Fi／テザリング／Tailscale内'],
+      ['モバイル同士', '公開STUNで直接接続を試みるが、対称NAT等で直接経路が無い場合はつながらない'],
+      ['安全性', 'コードを知る端末だけが接続でき、データは端末間を直接流れる'],
+      ['切断時', '子機は再ペアリングが必要（接続コードの発行からやり直し）'],
+    ],
+  };
+  if (guideTopic === null) {
+    return (
+      <FullScreen code="C07CC" title={title} trackDirty={false} onClose={props.onClose}>
+        <ScreenBody>
+          <div className="tpeer-layout">
+            {statusTable}
+            <Box className="tsetup-unit">
+              <Grid container spacing={1}>
+                {GUIDE_TOPICS.map((t) => {
+                  const selected = pendingGuide === t.id;
+                  return (
+                    <Grid key={t.id} size={{ xs: 12, sm: 6 }}>
+                      <Button
+                        className={selected ? 'tchoice-btn tpeer-choice tbtn-immediate tbtn-selected' : 'tchoice-btn tpeer-choice tbtn-immediate'}
+                        aria-pressed={selected}
+                        onClick={() => setPendingGuide(selected ? null : t.id)}
+                      >
+                        <span>{t.label}</span>
+                        <span className="tpeer-choice-desc">{t.desc}</span>
+                      </Button>
+                    </Grid>
+                  );
+                })}
+              </Grid>
+              <ScreenNote>読みたい話題を選んでください。</ScreenNote>
+              <ConfirmGuide verb="選択後" action="次へ" />
+            </Box>
+          </div>
+        </ScreenBody>
+        <ScreenActions>
+          {backToSelect}
+          <Box sx={{ flex: 1 }} />
+          <Button
+            className={pendingGuide ? 'tbtn-set-blink' : undefined}
+            disabled={!pendingGuide}
+            onClick={() => { setGuideTopic(pendingGuide); triggerScanTransition(); }}
+          >
+            次へ
+          </Button>
+        </ScreenActions>
+      </FullScreen>
+    );
+  }
+  const topicLabel = GUIDE_TOPICS.find((t) => t.id === guideTopic)?.label ?? '';
+  return (
+    <FullScreen code="C07CC" title={title} trackDirty={false} onClose={props.onClose}>
+      <ScreenBody>
+        <div className="tpeer-layout">
+          <Typography className="tpeer-head">{topicLabel}</Typography>
+          <table className="ttable tpeer-guide">
+            <tbody>
+              {guideRows[guideTopic].map(([k, v]) => (
+                <tr key={k}><th>{k}</th><td>{v}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </ScreenBody>
+      <ScreenActions>
+        <Button className="tbtn-stage-back" onClick={() => {
+          if (guideReturn) { const back = guideReturn; setGuideReturn(null); setGuideTopic(null); goView(back); }
+          else { setGuideTopic(null); triggerScanTransition(); }
+        }}>
+          戻る
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
 // ---------------- 本体 ----------------
 
 type SetupStep = 'mode' | 'user' | 'event' | null;
@@ -2436,7 +2980,22 @@ export default function App() {
     selectAfter: boolean;
   } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-
+  // 端末連携の入口（初期選択／メニュー）。nullで閉じている。
+  // コミケ版は親機専用で、初期選択からでも親機にできる
+  // （正のデータは選択中のモードによらずコミケ版全体のため）。
+  const [peerOrigin, setPeerOrigin] = useState<PeerOrigin | null>(null);
+  const peerOpen = peerOrigin !== null;
+  const [, setPeerTick] = useState(0);
+  useEffect(() => subscribePeer(() => setPeerTick((t) => t + 1)), []);
+  const peerState = getPeerState();
+  // 予期せぬ切断の告知が出たらエラー音（3回）を1回鳴らす
+  const lastDisconnectSeq = useRef(0);
+  useEffect(() => {
+    if (peerState.disconnectSeq > lastDisconnectSeq.current) {
+      lastDisconnectSeq.current = peerState.disconnectSeq;
+      requestErrorBeep();
+    }
+  }, [peerState.disconnectSeq]);
   useWakeLock(wakeLock);
 
   // 結果表示は画面内の帯で伝える（浮遊要素は使わない）。数秒で自動消去
@@ -2972,6 +3531,9 @@ export default function App() {
         {effectiveStep === 'user' && <PageNav pager={setupUserPager} />}
         {effectiveStep === 'event' && <PageNav pager={setupEventPager} />}
         <Box sx={{ flex: 1 }} />
+        {effectiveStep === 'mode' && (
+          <Button onClick={() => setPeerOrigin('setup')}>端末連携</Button>
+        )}
         {effectiveStep === 'user' && (
           <Button onClick={() => openUserManage('user')}>ユーザー管理</Button>
         )}
@@ -3003,9 +3565,13 @@ export default function App() {
         ? 'レジ金不足　予備金を投入してください'
         : ''
     : '';
-  const noticeIsError = /足りません|できません|エラー/.test(notice) || Boolean(stateError);
+  const noticeIsError = /足りません|できません|エラー/.test(notice) || Boolean(stateError) || Boolean(peerState.disconnectNotice) || Boolean(peerState.error);
   // 10-300形風: 灰色表示行の中に状態ラベル（オンライン=緑地）
-  const syncLabel = isDemo
+  const syncLabel = peerState.disconnectNotice && peerState.role === 'host'
+    ? { text: `親機（子機${peerState.peerCount}台・切断あり）`, cls: 'tmsg-label tmsg-label-error' }
+    : peerState.role === 'host'
+      ? { text: `親機（子機${peerState.peerCount}台）`, cls: 'tmsg-label' }
+      : isDemo
     ? { text: 'デモモード', cls: 'tmsg-label tmsg-label-warn' }
     : pending > 0
       ? { text: `未送信 ${pending}件`, cls: 'tmsg-label tmsg-label-warn' }
@@ -3018,6 +3584,8 @@ export default function App() {
   // 未選択時は無効（凹み＋エラー音のみ）。
   const goBottom = (target: TabId) => {
     requestLeave(() => {
+      clearDisconnectNotice();
+      setPeerOrigin(null);
       setCheckoutOpen(false);
       setConfirmOpen(false);
       setQtyTargetId(null);
@@ -3058,7 +3626,7 @@ export default function App() {
       </Button>
       <Box className="tmsg-area" role="status" aria-live="polite">
         <Box className={noticeIsError ? 'tmsg-row tmsg-row-error' : 'tmsg-row'}>
-          {notice || stateError}
+          {peerState.disconnectNotice || peerState.error || notice || stateError}
         </Box>
         <Box className="tmsg-row">
           <span className={syncLabel.cls}>{syncLabel.text}</span>
@@ -3178,6 +3746,7 @@ export default function App() {
                 label: 'イベント選択',
                 onClick: () => { setSetupFromMenu(true); setSetupEventOnly(true); setSetupStep('event'); },
               },
+              { label: '端末連携', onClick: () => setPeerOrigin('menu') },
               ...(isDemo ? [{
                 label: 'デモ初期化',
                 danger: true,
@@ -3724,10 +4293,13 @@ export default function App() {
   const subScreenOpen = Boolean(
     checkoutOpen || confirmOpen || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
     settlementPay || itemScreen || eventScreenOpen || cancelTarget ||
-    userNameScreen || userManageOpen,
+    userNameScreen || userManageOpen || peerOpen,
   );
   const renderSubScreen = () => (
     <>
+  {peerOpen && (
+    <PeerScreen origin={peerOrigin ?? 'menu'} onClose={() => setPeerOrigin(null)} onNotice={setNotice} />
+  )}
   {confirmOpen && user && eventId && (
     <CartConfirmScreen
       lines={cartLines}
@@ -4021,6 +4593,7 @@ export default function App() {
         cancelTarget ? `cancel-${cancelTarget.id}` : '',
         userNameScreen ? 'user-name' : '',
         userManageOpen ? 'user-manage' : '',
+        peerOpen ? 'peer' : '',
       ].join(':')
     : screenKey;
   const renderShell = () => (
@@ -4130,6 +4703,17 @@ export default function App() {
           </>
         )}
         </ScanTransition>
+        {peerState.disconnectNotice && (
+          <Box className="talert talert-error tdisconnect-band" role="alert">
+            <Box className="talert-body">{peerState.disconnectNotice}</Box>
+            {!peerOpen && (
+              <Button onClick={() => setPeerOrigin(setupComplete ? 'menu' : 'setup')}>
+                端末連携
+              </Button>
+            )}
+            <Button onClick={() => clearDisconnectNotice()}>確認</Button>
+          </Box>
+        )}
         {renderBottomBand()}
       </Box>
     </Box>

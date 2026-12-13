@@ -1021,8 +1021,10 @@ export function writeTransferPair(args: {
   actor: string;
   counts: Counts;
   note?: string;
+  /** 端末連携の子機が発行したIDをそのまま使う場合（親子でID一致） */
+  transferId?: string;
 }): string {
-  const transferId = newId();
+  const transferId = args.transferId ?? newId();
   const now = Date.now();
   const counts = normalizeCounts(args.counts);
   writeEntry(args.fromEventId, {
@@ -1060,9 +1062,12 @@ export function writeTransferPair(args: {
  * 相手側エントリIDは transferId から決定的に分かるため、相手側の
  * データを読み込んでいなくても取消を書ける。
  */
-export function cancelEntry(eventId: string, entry: LedgerEntry, actor: string): boolean {
+export function cancelEntry(
+  eventId: string, entry: LedgerEntry, actor: string,
+  presetCancelId?: string, presetPairCancelId?: string,
+): boolean {
   writeEntry(eventId, {
-    id: newId(), type: 'cancel', createdAt: Date.now(), actor,
+    id: presetCancelId ?? newId(), type: 'cancel', createdAt: Date.now(), actor,
     cancelsEntryId: entry.id,
   });
   if (
@@ -1075,11 +1080,127 @@ export function cancelEntry(eventId: string, entry: LedgerEntry, actor: string):
         ? `${entry.transferId}-in`
         : `${entry.transferId}-out`;
     writeEntry(entry.counterpartEventId, {
-      id: newId(), type: 'cancel', createdAt: Date.now(), actor,
+      id: presetPairCancelId ?? newId(), type: 'cancel', createdAt: Date.now(), actor,
       cancelsEntryId: counterpartEntryId,
       note: 'モード間受け渡しのペア取消',
     });
     return true;
   }
   return false;
+}
+
+// ---------- 端末連携（親機専用、2026-12-13） ----------
+// コミケ版は親機専用。ローカル版（TIMSレジ）子機へ全データの
+// スナップショットを配信し、子機の書き込み操作（SyncOp）をこの
+// ストア経由で Firebase（デモ時はデモデータ）へ適用する。
+// スナップショット形式・SyncOp はローカル版と共通（LocalDb 互換）。
+
+export interface PeerSnapshot {
+  version: 2;
+  modes: { id: ModeId; label: string; builtin: boolean }[];
+  users: Record<string, Record<string, UserInfo>>;
+  events: Record<string, Record<string, EventInfo>>;
+  items: Record<string, Record<string, Item>>;
+  sharedItems: Record<string, Item>;
+  ledger: Record<string, Record<string, LedgerEntry>>;
+}
+
+export type SyncOp =
+  | { kind: 'addMode'; name: string; id: string }
+  | { kind: 'writeSharedItem'; item: Item }
+  | { kind: 'writeUser'; mode: string; user: UserInfo }
+  | { kind: 'writeEvent'; mode: string; event: EventInfo }
+  | { kind: 'writeItem'; eventId: string; item: Item; mode?: string }
+  | { kind: 'writeEntry'; eventId: string; entry: LedgerEntry }
+  | { kind: 'renameUser'; mode: string; target: UserInfo; newName: string; actor: string }
+  | { kind: 'saveUserWithModes'; mode: string; target: UserInfo | null; name: string; modes: string[]; actor: string }
+  | { kind: 'writeTransferPair'; args: Parameters<typeof writeTransferPair>[0] }
+  | { kind: 'cancelEntry'; eventId: string; entry: LedgerEntry; actor: string; cancelId: string; pairCancelId: string }
+  | { kind: 'resetDemo' };
+
+function requireMode(mode: string): ModeId {
+  if ((ALL_MODES as string[]).includes(mode)) return mode as ModeId;
+  throw new Error(`コミケ版に無いモードです（${mode}）。コミケ版のモードは固定です`);
+}
+
+/** 親機開始時に全モード・全イベントを購読し、スナップショットを揃える */
+export function ensureHostSubscriptions() {
+  ensureSharedItemsSubscription();
+  for (const mode of ALL_MODES) {
+    ensureUsersSubscription(mode);
+    ensureEventsSubscription(mode);
+    for (const ev of getEvents(mode).events) ensureEventDataSubscription(ev.id);
+  }
+}
+
+/** 子機へ配信する全データスナップショット（未送信書き込み込み） */
+export function getDbSnapshot(): PeerSnapshot {
+  const modes = ALL_MODES.map((id) => ({ id, label: MODES[id].label, builtin: true }));
+  if (isDemo) {
+    const d = loadDemo();
+    return JSON.parse(JSON.stringify(stripUndefined({
+      version: 2, modes,
+      users: d.users, events: d.events, items: d.items,
+      sharedItems: d.sharedItems, ledger: d.ledger,
+    }))) as PeerSnapshot;
+  }
+  ensureHostSubscriptions();
+  const users: PeerSnapshot['users'] = {};
+  const events: PeerSnapshot['events'] = {};
+  const items: PeerSnapshot['items'] = {};
+  const ledger: PeerSnapshot['ledger'] = {};
+  for (const mode of ALL_MODES) {
+    const rawUsers = mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
+    // 未読込・未初期化でも子機の初期選択が使えるよう初期ユーザーを補う
+    users[mode] = Object.keys(rawUsers).length > 0
+      ? rawUsers
+      : Object.fromEntries(seedUsersWithShared(mode, sharedCurrentsFor(mode)).map((u) => [u.id, u]));
+    const rawEvents = mergePending(eventsCache.get(mode) ?? {}, `register/modes/${mode}/events/`);
+    events[mode] = rawEvents;
+    for (const ev of Object.values(rawEvents)) {
+      ensureEventDataSubscription(ev.id);
+      items[ev.id] = mergePending(itemsCache.get(ev.id) ?? {}, `register/items/${ev.id}/`);
+      ledger[ev.id] = mergePending(ledgerCache.get(ev.id) ?? {}, `register/ledger/${ev.id}/`);
+    }
+  }
+  const sharedItems = mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
+  return JSON.parse(JSON.stringify(stripUndefined({
+    version: 2, modes, users, events, items, sharedItems, ledger,
+  }))) as PeerSnapshot;
+}
+
+/** 子機から届いた操作を直列適用する（不正な操作は理由付きで弾く） */
+export async function applyRemoteOp(op: SyncOp): Promise<void> {
+  switch (op.kind) {
+    case 'addMode':
+      throw new Error('コミケ版ではモードを追加できません（モードは固定です）');
+    case 'writeSharedItem': writeSharedItem(op.item); break;
+    case 'writeUser': writeUser(requireMode(op.mode), op.user); break;
+    case 'writeEvent': writeEvent(requireMode(op.mode), op.event); break;
+    case 'writeItem':
+      writeItem(op.eventId, op.item, op.mode !== undefined ? requireMode(op.mode) : undefined);
+      break;
+    case 'writeEntry': writeEntry(op.eventId, op.entry); break;
+    case 'renameUser':
+      await renameUser(requireMode(op.mode), op.target, op.newName, op.actor);
+      break;
+    case 'saveUserWithModes':
+      await saveUserWithModes({
+        mode: requireMode(op.mode), target: op.target, name: op.name,
+        modes: op.modes.map(requireMode), actor: op.actor,
+      });
+      break;
+    case 'writeTransferPair':
+      requireMode(op.args.fromMode);
+      requireMode(op.args.toMode);
+      writeTransferPair(op.args);
+      break;
+    case 'cancelEntry':
+      cancelEntry(op.eventId, op.entry, op.actor, op.cancelId, op.pairCancelId);
+      break;
+    case 'resetDemo':
+      if (!isDemo) throw new Error('デモ初期化はデモモード同士の接続でのみ使えます');
+      resetDemo();
+      break;
+  }
 }

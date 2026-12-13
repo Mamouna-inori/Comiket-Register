@@ -1090,3 +1090,38 @@ table.tsummary-compact th,table.tsummary-compact td{height:24px;padding:1px 6px;
   .tkeypad{max-width:1100px;margin-inline:auto;width:100%}
   .tform-stack>.tkeypad{max-width:none}
 }
+
+/* 端末連携（ローカル版、2026-12-13再設計）: 役割選択→段階画面の
+   1画面1目的構成で、スクロール前提の長文画面は廃止。状態・手順・
+   設定方法は黒地白罫線表、現在の手順行は選択セル様式の黄色地。
+   コード欄は高さを確保し、折り返して全文が見えるようにする。 */
+.tpeer-layout{display:flex;flex-direction:column;gap:8px;width:100%;max-width:1100px;margin-inline:auto}
+.tpeer-layout .tsetup-unit{margin:0}
+.tpeer-status{width:100%}
+.tpeer-status th{text-align:left;width:72px}
+.tpeer-steps th.tpeer-step-no{width:40px;text-align:center}
+.tpeer-steps tr.tpeer-step-current th,.tpeer-steps tr.tpeer-step-current td{
+  background:var(--selected-bg,#fff6c3);color:#000}
+.tpeer-guide th{text-align:left;width:96px;white-space:normal}
+.tpeer-guide td{height:auto;padding:4px 6px;line-height:1.35}
+.tpeer-btn-row{display:flex;flex-wrap:wrap;gap:8px}
+.tpeer-head{color:var(--cyan,#41fbff);margin-top:6px}
+.tpeer-choice{height:76px}
+.tpeer-choice-desc{font-size:13px;opacity:.85}
+@media (min-width:900px){.tpeer-choice{height:96px}}
+.tpeer-code{width:100%;box-sizing:border-box;background:#000;color:#fff;border:1px solid #d6d6d9;
+  font-family:monospace;font-size:13px;line-height:1.5;padding:8px;resize:vertical;
+  min-height:118px;word-break:break-all;white-space:pre-wrap;overflow-wrap:anywhere}
+.tpeer-field-row{display:flex;align-items:center;gap:8px}
+.tpeer-field-row>span{width:56px;flex-shrink:0}
+.tpeer-input{flex:1;min-width:0;width:100%;box-sizing:border-box;background:#000;color:#fff;
+  border:1px solid #d6d6d9;font-family:inherit;font-size:16px;padding:8px}
+/* QR表示/読取: 白地QRを中央に大きく。読み取りやすさ優先で装飾なし */
+.tpeer-qr-wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+.tpeer-qr{background:#fff;border:1px solid #d6d6d9;max-width:min(320px,80vw);height:auto}
+.tpeer-qr-video{background:#000;border:1px solid #d6d6d9;width:min(420px,90vw);
+  max-height:50vh;object-fit:cover}
+
+/* 予期せぬ切断の告知帯（全画面・下部帯の直上、確認するまで残る） */
+.tdisconnect-band{border-left:0;border-right:0;font-size:16px;line-height:1.3}
+.tdisconnect-band button{flex-shrink:0}
