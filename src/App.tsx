@@ -2745,13 +2745,14 @@ export default function App() {
     <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', width: '100%', px: { xs: 1, md: 2 }, py: 1 }}>
       {effectiveStep === 'mode' && (
         <>
+          <Box className="tsetup-pager" sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Grid container spacing={1}>
             {(Object.keys(MODES) as ModeId[]).map((m) => {
               const selected = m === pendingMode;
               return (
                 <Grid key={m} size={{ xs: 12, sm: 4 }}>
                   <Button
-                    className={selected ? 'tchoice-btn tbtn-immediate tbtn-selected' : 'tchoice-btn tbtn-immediate'}
+                    className={selected ? 'tchoice-btn tmode-btn tbtn-immediate tbtn-selected' : 'tchoice-btn tmode-btn tbtn-immediate'}
                     aria-pressed={selected}
                     onClick={() => setPendingMode(selected ? null : m)}
                   >
@@ -2761,11 +2762,12 @@ export default function App() {
               );
             })}
           </Grid>
+          </Box>
         </>
       )}
       {effectiveStep === 'user' && mode && (
         <>
-          <Box ref={setupUserPager.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Box ref={setupUserPager.ref} className="tsetup-pager" sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Grid container spacing={1}>
             {usersState.users.slice(setupUserPager.start, setupUserPager.end).map((u) => {
               const selected = u.name === pendingUser;
@@ -2820,7 +2822,7 @@ export default function App() {
             </Stack>
           ) : (
             <>
-              <Box ref={setupEventPager.ref} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <Box ref={setupEventPager.ref} className="tsetup-pager" sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
               <Grid container spacing={1}>
                 {eventsState.events.filter((e) => !e.archived)
                   .slice(setupEventPager.start, setupEventPager.end).map((ev) => {
@@ -3091,7 +3093,7 @@ export default function App() {
         {tab === 'menu' && (
           // 機能一覧（exe C00AA 車掌メニュー: 240x65ボタンの格子）
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-          <Grid container spacing={1} className="tmenu-grid">
+          <Grid container spacing={3} className="tmenu-grid">
             {([
               { label: 'レジ', onClick: () => setTab('register') },
               { label: '頒布物', onClick: () => setTab('items') },
@@ -3114,7 +3116,7 @@ export default function App() {
                   fullWidth
                   color={item.danger ? 'error' : undefined}
                   onClick={() => blinkThen(item.onClick)}
-                  sx={{ minHeight: { xs: 64, md: 88 }, fontSize: 16 }}
+                  className="tmenu-btn"
                 >
                   {item.label}
                 </Button>
