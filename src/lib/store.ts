@@ -18,7 +18,9 @@ import {
   ModeDataset,
   SHARED_USER_DEFS,
   normalizeUser,
+  collectArchivedUsers,
   planSeedMigration,
+  planUserArchive,
   planUserRename,
   seedUsers,
   seedUsersWithShared,
@@ -607,7 +609,7 @@ export function getUsers(mode: ModeId): UsersState {
     ? loadDemo().users[mode] ?? {}
     : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
   let users = sortUsers(
-    Object.values(raw).map(normalizeUser).filter((u) => !u.excluded),
+    Object.values(raw).map(normalizeUser).filter((u) => !u.excluded && !u.archived),
   );
   // オフライン初回起動・初期化送信前でも選択画面が使えるようデフォルトを表示
   // （全員除外済みの場合は墓標だけが残るため、rawが空の時だけ補う）
@@ -615,6 +617,21 @@ export function getUsers(mode: ModeId): UsersState {
     users = seedUsersWithShared(mode, sharedCurrentsFor(mode));
   }
   return { users, loaded: isDemo || usersLoaded.has(mode) };
+}
+
+function rawUsersOf(mode: ModeId): UserInfo[] {
+  ensureUsersSubscription(mode);
+  const raw = isDemo
+    ? loadDemo().users[mode] ?? {}
+    : mergePending(usersCache.get(mode) ?? {}, `register/modes/${mode}/users/`);
+  return Object.values(raw).map(normalizeUser);
+}
+
+/** アーカイブ済みユーザー一覧（全モード∪。ユーザー管理の表示切替用） */
+export function getArchivedUsers(mode: ModeId): UserInfo[] {
+  const byMode: Record<string, UserInfo[]> = {};
+  for (const m of ALL_MODES) byMode[m] = rawUsersOf(m);
+  return collectArchivedUsers(byMode, mode);
 }
 
 export function writeUser(mode: ModeId, user: UserInfo) {
@@ -857,7 +874,7 @@ export async function saveUserWithModes(args: {
         updatedAt: now,
         updatedBy: actor,
       };
-      const { excluded: _excluded, ...rest } = base;
+      const { excluded: _excluded, archived: _archived, archivedFromModes: _afm, ...rest } = base;
       writeUser(m, {
         ...rest,
         name,
@@ -870,6 +887,28 @@ export async function saveUserWithModes(args: {
     }
   }
   return { sharedKey };
+}
+
+/**
+ * ユーザーのアーカイブ／復帰（削除の代替）。
+ * アーカイブで全モードから除外され、復帰でアーカイブ前の所属を復元する。
+ * 台帳・頒布物の名前参照は残り、集計・精算の金額は消えない。
+ */
+export async function archiveUser(args: {
+  mode: ModeId;
+  target: UserInfo;
+  archived: boolean;
+  actor: string;
+}): Promise<void> {
+  const { mode, target, archived, actor } = args;
+  for (const m of ALL_MODES) await fetchUsersFresh(m);
+  const usersByMode: Record<string, UserInfo[]> = {};
+  for (const m of ALL_MODES) usersByMode[m] = rawUsersOf(m);
+  const plan = planUserArchive({
+    usersByMode, mode, target, archived, actor,
+    now: Date.now(), allModes: ALL_MODES, newId,
+  });
+  for (const w of plan.writes) writeUser(w.mode, w.user);
 }
 
 export function getEvents(mode: ModeId): EventsState {
@@ -1114,6 +1153,7 @@ export type SyncOp =
   | { kind: 'writeEntry'; eventId: string; entry: LedgerEntry }
   | { kind: 'renameUser'; mode: string; target: UserInfo; newName: string; actor: string }
   | { kind: 'saveUserWithModes'; mode: string; target: UserInfo | null; name: string; modes: string[]; actor: string }
+  | { kind: 'archiveUser'; mode: string; target: UserInfo; archived: boolean; actor: string }
   | { kind: 'writeTransferPair'; args: Parameters<typeof writeTransferPair>[0] }
   | { kind: 'cancelEntry'; eventId: string; entry: LedgerEntry; actor: string; cancelId: string; pairCancelId: string }
   | { kind: 'resetDemo' };
@@ -1188,6 +1228,12 @@ export async function applyRemoteOp(op: SyncOp): Promise<void> {
       await saveUserWithModes({
         mode: requireMode(op.mode), target: op.target, name: op.name,
         modes: op.modes.map(requireMode), actor: op.actor,
+      });
+      break;
+    case 'archiveUser':
+      await archiveUser({
+        mode: requireMode(op.mode), target: op.target,
+        archived: op.archived, actor: op.actor,
       });
       break;
     case 'writeTransferPair':

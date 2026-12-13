@@ -37,23 +37,38 @@ describe('makeChange', () => {
     expect(countsPieces(change)).toBe(1);
   });
 
-  it('2000円札を使う（枚数最小）', () => {
-    // 4000円: 2000x2（2枚） vs 1000x4（4枚）
+  it('2000円札は優先度最下位（他で作れるなら使わない）', () => {
+    // 4000円: 2000x2（2枚）より 1000x4（4枚）を優先する
     const change = makeChange(4000, { '2000': 2, '1000': 4, '500': 4 });
-    expect(change!['2000']).toBe(2);
-    expect(countsPieces(change)).toBe(2);
-    // 3000円: 2000+1000
+    expect(change!['2000']).toBe(0);
+    expect(change!['1000']).toBe(4);
+    // 3000円: 2000+1000 より 1000x3
     const change2 = makeChange(3000, { '2000': 1, '1000': 3 });
-    expect(change2!['2000']).toBe(1);
-    expect(change2!['1000']).toBe(1);
-    // 2000円札しかなければ4000円は作れるが3000円は作れない
-    expect(makeChange(4000, { '2000': 2 })).not.toBeNull();
-    expect(makeChange(3000, { '2000': 2 })).toBeNull();
-    // 5000円札と2000円札の組み合わせ（7000円 = 5000+2000）
+    expect(change2!['2000']).toBe(0);
+    expect(change2!['1000']).toBe(3);
+    // 7000円: 5000+2000 より 5000+1000x2
     const change3 = makeChange(7000, { '5000': 1, '2000': 1, '1000': 2 });
+    expect(change3!['2000']).toBe(0);
     expect(change3!['5000']).toBe(1);
-    expect(change3!['2000']).toBe(1);
-    expect(countsPieces(change3)).toBe(2);
+    expect(change3!['1000']).toBe(2);
+    // 枚数が大きく増えても回避する（2000円 vs 100円x20）
+    const change4 = makeChange(2000, { '2000': 1, '100': 20 });
+    expect(change4!['2000']).toBe(0);
+    expect(change4!['100']).toBe(20);
+  });
+
+  it('2000円札を使わないと作れない場合は最小枚数だけ使う', () => {
+    // 2000円札しかなければ使う
+    expect(makeChange(4000, { '2000': 2 })!['2000']).toBe(2);
+    expect(makeChange(3000, { '2000': 2 })).toBeNull();
+    // 6000円: 1000が2枚しかないので2000x2+1000x2（2000は最小2枚）
+    const change = makeChange(6000, { '2000': 3, '1000': 2 });
+    expect(change!['2000']).toBe(2);
+    expect(change!['1000']).toBe(2);
+    // 部分提案でも到達額が同じなら2000円札を避ける
+    const partial = makePartialChange(2600, { '2000': 1, '1000': 2, '500': 1 });
+    expect(countsTotal(partial)).toBe(2500);
+    expect(partial['2000']).toBe(0);
   });
 
   it('ちょうど作れない場合は作れる最大額の提案を返す', () => {
@@ -133,6 +148,8 @@ describe('settleAllocation', () => {
     expect(result.exact).toBe(true);
     expect(result.allocatedAmount).toEqual({ A: 4000, B: 2000 });
     expect((result.allocation.A['2000'] || 0) + (result.allocation.B['2000'] || 0)).toBe(2);
+    // 先に配分されるAは2000円札を避ける（1000+500x2+...では4000に届かないため
+    // 実際は2000が必要な構成。回避できる構成は下のテストで確認）
   });
 
   it('2000キーの無い既存データは0枚として扱う', () => {
@@ -147,5 +164,17 @@ describe('settleAllocation', () => {
   it('レジが空で目標も0なら exact', () => {
     const result = settleAllocation({ A: 0, B: 0 }, emptyCounts());
     expect(result.exact).toBe(true);
+  });
+});
+
+describe('精算配分の2000円札回避', () => {
+  it('先に配分されるユーザーは2000円札を避け、残りが最後のユーザーへ回る', () => {
+    // A=4000: 1000x4で作れるので2000円札を使わない。Bは残り2000x2
+    const drawer = { '2000': 2, '1000': 4 };
+    const result = settleAllocation({ A: 4000, B: 4000 }, drawer);
+    expect(result.exact).toBe(true);
+    expect(result.allocation.A['2000'] || 0).toBe(0);
+    expect(result.allocation.A['1000']).toBe(4);
+    expect(result.allocation.B['2000']).toBe(2);
   });
 });
