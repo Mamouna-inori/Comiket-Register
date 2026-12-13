@@ -481,7 +481,8 @@ function useWakeLock(enabled: boolean) {
 /**
  * パスワード入力画面（C07CF、コミケ版のみ）。
  * ゲスト以外のユーザーでログインする際、モード別パスワードを
- * ソフトウェアテンキー（行先設定風キーパッド様式）で入力する。
+ * ソフトウェアテンキー（exe C08AA案内簡易設定様式: 黒パネル＋値欄、
+ * 54x43キー1段、エラーは固定位置の赤帯）で入力する。
  * パスワードマネージャー非対応: input要素を使わず自前テンキーのみで
  * 入力し、表示は伏せ字（●）にするため自動入力の対象にならない。
  */
@@ -542,9 +543,8 @@ function PasswordScreen(props: {
               </tbody>
             </table>
           </div>
-          {error && <Alert severity="error">パスワードが違います</Alert>}
           <div className="tkeypad">
-            <div className="tkeypad-head">
+            <div className="tkeypad-panel">
               <span className="tkeypad-label">パスワード</span>
               <span
                 className="tkeypad-value tpassword-value"
@@ -567,9 +567,12 @@ function PasswordScreen(props: {
               ))}
             </div>
           </div>
+          <div className="tpassword-error-slot">
+            {error && <Alert severity="error">パスワードが違います</Alert>}
+          </div>
         </Box>
       </ScreenBody>
-      <ScreenNote>モードのパスワード（{PASSWORD_LENGTH}桁）を入力してください。ゲストはパスワード不要です。</ScreenNote>
+      <ScreenNote>モードのパスワード（{PASSWORD_LENGTH}桁）を入力してください。</ScreenNote>
       <ConfirmGuide action="ログイン" />
       <ScreenActions>
         <Button onClick={props.onClose}>戻る</Button>
@@ -3683,7 +3686,7 @@ export default function App() {
             )}
           </Grid>
           {!usersState.loaded && <ScreenNote>読み込み中…</ScreenNote>}
-          <ScreenNote>ゲスト以外はモードのパスワード入力が必要です。ゲストはレジ打ち・履歴閲覧・端末連携・イベント選択・集計のみ利用できます。</ScreenNote>
+          <ScreenNote>モードのパスワード入力が必要です。</ScreenNote>
           <ConfirmGuide verb="選択後" action="次へ" />
           </Box>
           </Box>
@@ -4047,7 +4050,6 @@ export default function App() {
               </Grid>
             ))}
           </Grid>
-          {isGuest && <ScreenNote>ゲストはレジ打ち・履歴閲覧・端末連携・イベント選択・集計のみ利用できます。</ScreenNote>}
           </Box>
         )}
 
@@ -4258,9 +4260,6 @@ export default function App() {
                 </table>
               </div>
             </Box>
-            {isGuest && (
-              <ScreenNote>ゲストはレジ金を利用できません。</ScreenNote>
-            )}
             <Box className="toperation-row tcash-actions">
               <PageNav pager={cashPager} />
               <Box className="toperation-spacer" />
@@ -4319,9 +4318,6 @@ export default function App() {
             </Paper>
             {eventData.entries.length === 0 && (
               <ScreenNote>まだ記録がありません。</ScreenNote>
-            )}
-            {isGuest && (
-              <ScreenNote>ゲストは履歴の閲覧のみで、記録取消・CSV書き出しはできません。</ScreenNote>
             )}
             <Box className="toperation-row">
               <PageNav pager={historyPager} />
@@ -4539,9 +4535,6 @@ export default function App() {
               </Paper>
             )}
             </Box>
-            {isGuest && (
-              <ScreenNote>ゲストは集計の閲覧のみで、精算支払い・団体間調整はできません。</ScreenNote>
-            )}
             <Box className="toperation-row tsummary-actions">
               <PageNav pager={summaryPager} />
               <Box sx={{ flex: 1 }} />
