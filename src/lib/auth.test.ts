@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authKey, requiresPassword, verifyModePassword } from './auth';
+import { authKey, isAuthedForMode, requiresPassword, verifyModePassword } from './auth';
 
 describe('モード別パスワード', () => {
   it('まくは3276、矢切は統括部・関西支部共通で9101', () => {
@@ -20,6 +20,14 @@ describe('モード別パスワード', () => {
     expect(requiresPassword('ゲスト')).toBe(false);
     expect(requiresPassword(null)).toBe(false);
     expect(requiresPassword('まもうな')).toBe(true);
+  });
+
+  it('認証はモード単位で、他モードの認証ではそのモードを認証済みにしない', () => {
+    expect(isAuthedForMode(authKey('maku', 'まもうな'), 'maku')).toBe(true);
+    expect(isAuthedForMode(authKey('maku', 'まもうな'), 'yakiri')).toBe(false);
+    expect(isAuthedForMode(authKey('yakiri', 'ミチザワ'), 'yakiri-kansai')).toBe(false);
+    expect(isAuthedForMode(null, 'maku')).toBe(false);
+    expect(isAuthedForMode(authKey('maku', 'まもうな'), null)).toBe(false);
   });
 
   it('認証キーはモードとユーザーの組み合わせで区別される', () => {

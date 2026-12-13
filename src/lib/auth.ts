@@ -30,3 +30,8 @@ export function verifyModePassword(mode: ModeId, input: string): boolean {
 export function authKey(mode: ModeId, user: string): string {
   return `${mode}:${user}`;
 }
+
+/** そのモードで認証済みか（認証はモード単位。他モードの認証では編集等を許可しない） */
+export function isAuthedForMode(authedKey: string | null, mode: ModeId | null): boolean {
+  return authedKey !== null && mode !== null && authedKey.startsWith(`${mode}:`);
+}

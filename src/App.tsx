@@ -63,7 +63,7 @@ import {
   hostDisconnectAll, setHostGuest, subscribePeer,
 } from './lib/peer';
 import { collectUserNames, membershipModesOf, unionNames, validateUserName } from './lib/users';
-import { PASSWORD_LENGTH, authKey, requiresPassword, verifyModePassword } from './lib/auth';
+import { PASSWORD_LENGTH, authKey, isAuthedForMode, requiresPassword, verifyModePassword } from './lib/auth';
 import {
   UserManageOrigin,
   resolveUserEditSelection,
@@ -3291,6 +3291,12 @@ export default function App() {
   const archivedUsers = mode ? getArchivedUsers(mode) : [];
   const archivedNames = archivedUsers.map((u) => u.name);
   const isGuest = user === GUEST_NAME;
+  // ユーザー編集・追加・管理は、そのモードで認証済みの場合のみ表示する
+  // （認証はモード単位。他モードで認証済み・未認証・ゲストでは出さない。
+  // 編集・追加・アーカイブ等の変更操作すべてゲスト制限と同等に扱う）
+  const canEditUsers = isAuthedForMode(authedKey, mode);
+  const userEditHidden = isGuest || !canEditUsers;
+  const userAddHidden = userEditHidden;
   // 親機として連携する際、自分のゲスト状態を子機へ伝える
   useEffect(() => { setHostGuest(isGuest); }, [isGuest]);
   const selectableNames = (names: string[]) =>
@@ -3346,7 +3352,7 @@ export default function App() {
 
   // 一覧ページング（exe前画面/次画面。スクロールさせず縦幅で1ページ行数を決める）
   const setupUserPager = usePager(usersState.users.length + 2, // ユーザー＋ゲスト＋ユーザー追加
-    (w) => (w >= 900 ? 96 : 68), { columns: (w) => (w < 600 ? 2 : 3), reservedHeight: 56 }); // 格子直下の注記+確定案内分
+    (w) => (w >= 900 ? 124 : 112), { columns: (w) => (w < 600 ? 2 : 3), reservedHeight: 56 }); // ユーザーセル104/116px+格子間隔8、注記+確定案内分
   const setupEventPager = usePager(
     eventsState.events.filter((e) => !e.archived).length,
     (w) => (w >= 900 ? 96 : 68),
@@ -3480,6 +3486,7 @@ export default function App() {
   };
 
   const openUserManage = (origin: UserManageOrigin) => {
+    if (!canEditUsers) return;
     setUserManageOrigin(origin);
     setUserManageOpen(true);
   };
@@ -3599,6 +3606,12 @@ export default function App() {
     setEventScreenOpen(false); setCancelTarget(null);
     setUserManageOpen(false); setUserNameScreen(null);
   }, [isGuest, tab]);
+  // 現在モード未認証ではユーザー管理・編集画面自体を開かせない
+  // （状態残留・モード切替で認証が外れた場合も閉じる）
+  useEffect(() => {
+    if (canEditUsers) return;
+    setUserManageOpen(false); setUserNameScreen(null);
+  }, [canEditUsers]);
 
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
@@ -3637,13 +3650,13 @@ export default function App() {
               const selected = u.name === pendingUser;
               return (
                 <Grid key={u.id} size={{ xs: 6, sm: 4 }}>
-                  <Box sx={{ position: 'relative', height: '100%' }}>
+                  <Box className="tuser-cell">
                     <Button
                       className={selected ? 'tchoice-btn tbtn-immediate tbtn-selected' : 'tchoice-btn tbtn-immediate'}
                       aria-pressed={selected}
                       onClick={() => setPendingUser(selected ? null : u.name)}
                     >
-                      {u.name}
+                      <span className="tuser-name" title={u.name}>{u.name}</span>
                     </Button>
                     <Tooltip title="名前を変更">
                       <IconButton
@@ -3651,7 +3664,9 @@ export default function App() {
                         transition
                         aria-label={`${u.name} の名前を変更`}
                         onClick={() => setUserNameScreen({ target: u, selectAfter: false })}
-                        className={`tedit-btn tuser-edit-btn${isGuest ? ' tguest-hidden' : ''}`} sx={{ position: 'absolute', top: 4, right: 4 }}
+                        className={`tedit-btn tuser-edit-btn${userEditHidden ? ' tguest-hidden' : ''}`}
+                        aria-hidden={userEditHidden || undefined}
+                        disabled={userEditHidden}
                       >
                         <EditIcon />
                       </IconButton>
@@ -3663,7 +3678,7 @@ export default function App() {
             {setupUserPager.end > usersState.users.length && (
             <Grid size={{ xs: 6, sm: 4 }}>
               <Button
-                className={pendingUser === GUEST_NAME ? 'tchoice-btn tbtn-immediate tbtn-selected' : 'tchoice-btn tbtn-immediate'}
+                className={pendingUser === GUEST_NAME ? 'tchoice-btn tuser-choice-btn tbtn-immediate tbtn-selected' : 'tchoice-btn tuser-choice-btn tbtn-immediate'}
                 aria-pressed={pendingUser === GUEST_NAME}
                 onClick={() => setPendingUser(pendingUser === GUEST_NAME ? null : GUEST_NAME)}
               >
@@ -3675,9 +3690,9 @@ export default function App() {
             {setupUserPager.end > usersState.users.length + 1 && (
             <Grid size={{ xs: 6, sm: 4 }}>
               <Button
-                className={`tchoice-btn${isGuest ? ' tguest-hidden' : ''}`}
-                aria-hidden={isGuest || undefined}
-                disabled={isGuest}
+                className={`tchoice-btn tuser-choice-btn${userAddHidden ? ' tguest-hidden' : ''}`}
+                aria-hidden={userAddHidden || undefined}
+                disabled={userAddHidden}
                 onClick={() => setUserNameScreen({ target: null, selectAfter: true })}
               >
                 ＋ ユーザー追加
@@ -3815,7 +3830,7 @@ export default function App() {
           <Button onClick={() => setPeerOrigin('setup')}>端末連携</Button>
         )}
         {effectiveStep === 'user' && (
-          <Button className={isGuest ? 'tguest-hidden' : undefined} aria-hidden={isGuest || undefined} disabled={isGuest} onClick={() => openUserManage('user')}>ユーザー管理</Button>
+          <Button className={userAddHidden ? 'tguest-hidden' : undefined} aria-hidden={userAddHidden || undefined} disabled={userAddHidden} onClick={() => openUserManage('user')}>ユーザー管理</Button>
         )}
         {effectiveStep === 'event' && (
           <Button
@@ -4759,7 +4774,7 @@ export default function App() {
       </ScreenActions>
     </FullScreen>
   )}
-  {userNameScreen && mode && (
+  {userNameScreen && mode && canEditUsers && (
     <UserNameScreen
       title="ユーザー編集"
       initialName={userNameScreen.target?.name ?? ''}
@@ -4791,7 +4806,7 @@ export default function App() {
       }}
     />
   )}
-  {userManageOpen && mode && (
+  {userManageOpen && mode && canEditUsers && (
     <UserManageScreen
       mode={mode}
       users={usersState.users}
