@@ -417,6 +417,35 @@ function useClock() {
   }, []);
   return now;
 }
+// Battery API（Chromium系のみ）: キオスク全画面でも残量が見えるようにする
+function useBattery(): { level: number; charging: boolean } | null {
+  const [batt, setBatt] = useState<{ level: number; charging: boolean } | null>(null);
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      getBattery?: () => Promise<{
+        level: number; charging: boolean;
+        addEventListener: (t: string, f: () => void) => void;
+        removeEventListener: (t: string, f: () => void) => void;
+      }>;
+    };
+    if (!nav.getBattery) return;
+    let battObj: Awaited<ReturnType<NonNullable<typeof nav.getBattery>>> | null = null;
+    const update = () => {
+      if (battObj) setBatt({ level: battObj.level, charging: battObj.charging });
+    };
+    nav.getBattery().then((b) => {
+      battObj = b;
+      update();
+      b.addEventListener('levelchange', update);
+      b.addEventListener('chargingchange', update);
+    }).catch(() => {});
+    return () => {
+      battObj?.removeEventListener('levelchange', update);
+      battObj?.removeEventListener('chargingchange', update);
+    };
+  }, []);
+  return batt;
+}
 const pad2 = (n: number) => String(n).padStart(2, '0');
 function formatDateTime(ts: number): string {
   const d = new Date(ts);
@@ -3188,6 +3217,7 @@ export default function App() {
 
   const { mode } = selection;
   const now = useClock();
+  const battery = useBattery();
 
   const cycleBrightness = () => {
     const next = (brightnessIdx + 1) % BRIGHTNESS_LEVELS.length;
@@ -4989,7 +5019,7 @@ export default function App() {
               {currentEvent ? `売上 ${yen(agg.totalSales)}` : '売上 ----'}
             </Box>
             <Box className="ttop-clock-sub ttop-value-dim">
-              {currentEvent ? `${agg.saleCount}会計` : '----'}
+              {currentEvent ? `${agg.saleCount}会計` : '----'}{battery ? `　電池${Math.round(battery.level * 100)}%${battery.charging ? '（充電中）' : ''}` : ''}
             </Box>
           </Box>
           <Box className="ttop-spacer" aria-hidden="true" />
