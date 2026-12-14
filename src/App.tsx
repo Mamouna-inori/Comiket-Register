@@ -3208,6 +3208,20 @@ export default function App() {
   }, [peerState.disconnectSeq]);
   useWakeLock(wakeLock);
 
+  // キオスク端末（?kiosk=1）: 消灯防止を自動ONし、最初のタップで全画面化する
+  // （requestFullscreenはユーザー操作が必須のため、起動直後の自動全画面は不可）
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('kiosk')) return;
+    setWakeLock(true);
+    const goFullscreen = () => {
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', goFullscreen);
+    return () => window.removeEventListener('pointerdown', goFullscreen);
+  }, []);
+
   // 結果表示は画面内の帯で伝える（浮遊要素は使わない）。数秒で自動消去
   useEffect(() => {
     if (notice === '') return;
