@@ -3947,7 +3947,18 @@ export default function App() {
         className={wakeLock ? 'tbottom-toggle tbottom-toggle-wake tbottom-toggle-on' : 'tbottom-toggle tbottom-toggle-wake'}
         aria-label={wakeLock ? '画面消灯防止を切る' : '画面消灯防止を入れる'}
         aria-pressed={wakeLock}
-        onClick={() => setWakeLock(!wakeLock)}
+        onClick={() => {
+          const next = !wakeLock;
+          setWakeLock(next);
+          // キオスク端末向け: 消灯防止ONで全画面化（PWAでなくてもバー類を隠す）
+          try {
+            if (next && !document.fullscreenElement) {
+              void document.documentElement.requestFullscreen().catch(() => {});
+            } else if (!next && document.fullscreenElement) {
+              void document.exitFullscreen().catch(() => {});
+            }
+          } catch { /* 全画面API非対応環境では無視 */ }
+        }}
       >
         <span>消灯</span><span>防止</span>
       </Button>
