@@ -5019,7 +5019,7 @@ export default function App() {
               {currentEvent ? `売上 ${yen(agg.totalSales)}` : '売上 ----'}
             </Box>
             <Box className="ttop-clock-sub ttop-value-dim">
-              {currentEvent ? `${agg.saleCount}会計` : '----'}{battery ? `　電池${Math.round(battery.level * 100)}%${battery.charging ? '（充電中）' : ''}` : ''}
+              {currentEvent ? `${agg.saleCount}会計` : '----'}
             </Box>
           </Box>
           <Box className="ttop-spacer" aria-hidden="true" />
