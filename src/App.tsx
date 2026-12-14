@@ -3219,7 +3219,13 @@ export default function App() {
       }
     };
     window.addEventListener('pointerdown', goFullscreen);
-    return () => window.removeEventListener('pointerdown', goFullscreen);
+    window.addEventListener('click', goFullscreen);
+    window.addEventListener('touchend', goFullscreen);
+    return () => {
+      window.removeEventListener('pointerdown', goFullscreen);
+      window.removeEventListener('click', goFullscreen);
+      window.removeEventListener('touchend', goFullscreen);
+    };
   }, []);
 
   // 結果表示は画面内の帯で伝える（浮遊要素は使わない）。数秒で自動消去
