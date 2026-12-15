@@ -6,12 +6,16 @@ import { LedgerEntry, ModeId, SaleLine, normalizeArray } from './types';
  * コールバックURLへ戻ってきた結果で売上を記録する。
  * Square側に渡せるのは金額のみ（品目明細は台帳側に残る）。
  *
+ * tenderはカード・電子マネーとQRの両方を同時指定し、Squareアプリ側で
+ * 客が選ぶ（レジ側で手段を選ばせる意味がないため）。
  * tender名は公式 Mobile Web Technical Reference で確認済み:
- * - iOS: supported_tender_types の CREDIT_CARD（日本では電子マネー含む）/ PAYPAY
- * - Android: com.squareup.pos.TENDER_CARD / TENDER_PAYPAY
+ * - iOS: supported_tender_types の CREDIT_CARD（日本では電子マネー含む）と PAYPAY
+ * - Android: com.squareup.pos.TENDER_CARD と com.squareup.pos.TENDER_PAYPAY
+ *   （カンマ区切り）
  * （https://developer.squareup.com/docs/pos-api/web-technical-reference）
  */
 
+/** 旧データ（squareTender付き売上）の履歴表示互換用。新規記録では使わない */
 export type SquareTender = 'card' | 'qr';
 
 export const SQUARE_TENDER_LABEL: Record<SquareTender, string> = {
@@ -26,10 +30,11 @@ export const SQUARE_TENDER_LABEL: Record<SquareTender, string> = {
 export const SQUARE_CALLBACK_URL = 'https://mamouna.net/Comiket-Register/';
 
 /**
- * Square client_id（Application ID）の既定値。後日ここへハードコードする前提で
- * 初期値は空文字。端末保存の設定値があればそちらを優先し、無ければこの定数を使う。
+ * Square client_id（Application ID）の既定値。矢切側サークルのProduction用ID
+ * （公開識別子のためハードコード可）。端末保存の設定値があればそちらを優先し、
+ * 無ければこの定数を使う。
  */
-export const DEFAULT_SQUARE_CLIENT_ID = '';
+export const DEFAULT_SQUARE_CLIENT_ID = 'sq0idp-3NshDcN3P8QHfsDrrLk7Ew';
 
 /** client_id の保存キー（端末ごと。Developer Consoleで発行する公開ID） */
 export const SQUARE_CLIENT_ID_KEY = 'comiket-register-square-client-id-v1';
@@ -47,7 +52,6 @@ export interface SquarePending {
   user: string;
   lines: SaleLine[];
   total: number;
-  tender: SquareTender;
   createdAt: number;
   demo?: boolean;
 }
@@ -81,6 +85,42 @@ export function loadSquareClientId(storage: StorageLike | null = defaultStorage(
   }
 }
 
+/** Sandbox用client_id（sandbox-…）かどうか。本番決済には使えない */
+export function isSandboxSquareClientId(clientId: string): boolean {
+  return clientId.trim().startsWith('sandbox-');
+}
+
+export const SQUARE_SANDBOX_WARNING =
+  'Sandbox用IDです。ProductionのApplication ID（sq0idp-…）を設定してください';
+
+/** 「Squareアプリを開く」を有効にできるか（未設定・Sandbox用ID・デモ・0円は不可） */
+export function canOpenSquareApp(
+  clientId: string,
+  opts: { demo: boolean; total: number },
+): boolean {
+  return clientId.trim() !== '' && !isSandboxSquareClientId(clientId) &&
+    !opts.demo && opts.total > 0;
+}
+
+/**
+ * 履歴画面で取消ボタンの枠を出す記録か（取消記録自体・取消済みは枠なし）。
+ * Square経由の売上は枠だけ残してボタンを空白で隠す（レイアウト維持）。
+ */
+export function hasCancelSlot(
+  entry: Pick<LedgerEntry, 'type'>,
+  cancelled: boolean,
+): boolean {
+  return entry.type !== 'cancel' && !cancelled;
+}
+
+/** 取消ボタンを空白で隠すか（ゲスト、またはSquare経由の売上） */
+export function isCancelButtonHidden(
+  entry: Pick<LedgerEntry, 'paymentMethod'>,
+  isGuest: boolean,
+): boolean {
+  return isGuest || entry.paymentMethod === 'square';
+}
+
 export function saveSquareClientId(
   clientId: string,
   storage: StorageLike | null = defaultStorage(),
@@ -111,7 +151,9 @@ export function loadSquarePending(
     if (!p || typeof p.id !== 'string' || typeof p.eventId !== 'string' ||
         typeof p.user !== 'string' || typeof p.total !== 'number' ||
         !Array.isArray(p.lines) || p.lines.length === 0) return null;
-    return { ...p, lines: normalizeArray<SaleLine>(p.lines) };
+    // 旧形式（tender付き）も読み込めるよう、手段フィールドは捨てる
+    const { tender: _legacyTender, ...rest } = p as SquarePending & { tender?: unknown };
+    return { ...rest, lines: normalizeArray<SaleLine>(p.lines) };
   } catch {
     return null;
   }
@@ -173,7 +215,6 @@ export function buildSquareSaleEntry(
     change: {},
     paymentMethod: 'square',
     ...(transactionId ? { squareTransactionId: transactionId } : {}),
-    squareTender: pending.tender,
   };
 }
 
@@ -181,7 +222,6 @@ export interface SquareRequest {
   clientId: string;
   callbackUrl: string;
   total: number;
-  tender: SquareTender;
   /** 保留会計ID（state / REQUEST_METADATA） */
   state: string;
   notes: string;
@@ -197,7 +237,7 @@ export function buildSquareIosUrl(req: SquareRequest): string {
     state: req.state,
     notes: req.notes,
     options: {
-      supported_tender_types: [req.tender === 'qr' ? 'PAYPAY' : 'CREDIT_CARD'],
+      supported_tender_types: ['CREDIT_CARD', 'PAYPAY'],
       auto_return: true,
     },
   };
@@ -206,9 +246,7 @@ export function buildSquareIosUrl(req: SquareRequest): string {
 
 /** Android: intent URL */
 export function buildSquareAndroidUrl(req: SquareRequest): string {
-  const tender = req.tender === 'qr'
-    ? 'com.squareup.pos.TENDER_PAYPAY'
-    : 'com.squareup.pos.TENDER_CARD';
+  const tender = 'com.squareup.pos.TENDER_CARD,com.squareup.pos.TENDER_PAYPAY';
   const parts = [
     'intent:#Intent',
     'action=com.squareup.pos.action.CHARGE',

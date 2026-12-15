@@ -267,7 +267,7 @@ export interface LedgerEntry {
   paymentMethod?: 'cash' | 'square';
   /** Square取引ID（コールバック成功時。手動記録時は未設定） */
   squareTransactionId?: string;
-  /** Squareで選んだ支払手段（'card'=カード・電子マネー / 'qr'=QRコード決済） */
+  /** 旧データのみ: Square支払手段（'card'=カード・電子マネー / 'qr'=QRコード決済）。新規記録では設定しない */
   squareTender?: 'card' | 'qr';
   // adjust: deltaCounts はレジ金への符号付きデルタ、amount は配分額への加算分。
   // 通常 amount = sum(deltaCounts)。お釣り差額調整では deltaCounts={} で amount=差額。

@@ -73,11 +73,14 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
 - Square決済（矢切モードのみ）: レジ「次へ」で会計方式選択（C01AC、
   現金/Square）へ進み、SquareはSquare決済画面（C01AD）から
   Point of Sale APIモバイルWeb方式でSquare POSレジアプリへ金額を渡して
-  遷移する（iOS: CREDIT_CARD/PAYPAY、Android: TENDER_CARD/TENDER_PAYPAY）。
+  遷移する（支払手段は両方同時指定しSquareアプリ側で客が選ぶ。
+  iOS: [CREDIT_CARD, PAYPAY]、Android: TENDER_CARD,TENDER_PAYPAY）。
   コールバックURLは固定値 https://mamouna.net/Comiket-Register/
   （Developer Console登録値と完全一致が必要）。client_idは
-  DEFAULT_SQUARE_CLIENT_ID 定数（初期値空、後日ハードコード前提）より
-  端末保存の設定値を優先する。未設定でも手動記録
+  DEFAULT_SQUARE_CLIENT_ID 定数（Production用IDハードコード済み）より
+  端末保存の設定値を優先する。sandbox-で始まるSandbox用IDでは赤帯警告し
+  Squareアプリ遷移を無効化する。Square経由の売上は履歴で取消ボタンを
+  出さない（空白で隠してレイアウト維持）。未設定でも手動記録
   （「Squareで決済済みとして記録」）で運用可。Square売上はレジ金に
   入らず、精算では現金配分と分けて「Square分（手数料未控除）」表示、
   複式簿記CSVは借方「未収金」。makuは従来フロー（会計確認→金種）のまま

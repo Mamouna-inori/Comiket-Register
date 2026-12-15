@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SQUARE_CLIENT_ID,
   SQUARE_CALLBACK_URL,
+  SQUARE_SANDBOX_WARNING,
   SquarePending,
   buildSquareAndroidUrl,
   buildSquareIosUrl,
   buildSquareSaleEntry,
+  canOpenSquareApp,
   clearSquarePending,
+  hasCancelSlot,
+  isCancelButtonHidden,
+  isSandboxSquareClientId,
   isTransactionProcessed,
   loadSquareClientId,
   loadSquarePending,
@@ -35,7 +40,6 @@ const pending: SquarePending = {
   user: 'ゲスト',
   lines: [{ itemId: 'a', name: '新刊', price: 1000, qty: 2, recipient: 'ミチザワ' }],
   total: 2000,
-  tender: 'card',
   createdAt: 0,
 };
 
@@ -52,14 +56,13 @@ describe('Square遷移URL生成', () => {
     clientId: 'sq0idp-test',
     callbackUrl: SQUARE_CALLBACK_URL,
     total: 2000,
-    tender: 'card' as const,
     state: 'pending-1',
     notes: 'テスト',
   };
   it('コールバックURLは固定値', () => {
     expect(SQUARE_CALLBACK_URL).toBe('https://mamouna.net/Comiket-Register/');
   });
-  it('iOS: CREDIT_CARD（電子マネー含む）でdata JSONを渡す', () => {
+  it('iOS: CREDIT_CARD（電子マネー含む）とPAYPAY両方指定でdata JSONを渡す', () => {
     const url = buildSquareIosUrl(req);
     expect(url.startsWith('square-commerce-v1://payment/create?data=')).toBe(true);
     const data = JSON.parse(decodeURIComponent(url.split('data=')[1]));
@@ -68,14 +71,9 @@ describe('Square遷移URL生成', () => {
     expect(data.client_id).toBe('sq0idp-test');
     expect(data.version).toBe('1.3');
     expect(data.state).toBe('pending-1');
-    expect(data.options.supported_tender_types).toEqual(['CREDIT_CARD']);
+    expect(data.options.supported_tender_types).toEqual(['CREDIT_CARD', 'PAYPAY']);
   });
-  it('iOS: QRはPAYPAY', () => {
-    const url = buildSquareIosUrl({ ...req, tender: 'qr' });
-    const data = JSON.parse(decodeURIComponent(url.split('data=')[1]));
-    expect(data.options.supported_tender_types).toEqual(['PAYPAY']);
-  });
-  it('Android: intent URLでTENDER_CARD / TENDER_PAYPAY', () => {
+  it('Android: intent URLでTENDER_CARDとTENDER_PAYPAY両方指定', () => {
     const card = buildSquareAndroidUrl(req);
     expect(card).toContain('action=com.squareup.pos.action.CHARGE');
     expect(card).toContain('package=com.squareup');
@@ -84,10 +82,10 @@ describe('Square遷移URL生成', () => {
     expect(card).toContain('S.com.squareup.pos.API_VERSION=v2.1');
     expect(card).toContain('i.com.squareup.pos.TOTAL_AMOUNT=2000');
     expect(card).toContain('S.com.squareup.pos.CURRENCY_CODE=JPY');
-    expect(card).toContain('S.com.squareup.pos.TENDER_TYPES=com.squareup.pos.TENDER_CARD');
+    expect(card).toContain(
+      'S.com.squareup.pos.TENDER_TYPES=com.squareup.pos.TENDER_CARD,com.squareup.pos.TENDER_PAYPAY',
+    );
     expect(card).toContain('S.com.squareup.pos.REQUEST_METADATA=pending-1');
-    expect(buildSquareAndroidUrl({ ...req, tender: 'qr' }))
-      .toContain('S.com.squareup.pos.TENDER_TYPES=com.squareup.pos.TENDER_PAYPAY');
   });
 });
 
@@ -138,9 +136,17 @@ describe('保留会計・client_id・重複防止', () => {
     clearSquarePending(st);
     expect(loadSquarePending(st)).toBeNull();
   });
-  it('client_idは端末保存を優先し、無ければ定数（初期値空）', () => {
+  it('旧形式保留会計（tender付き）も読み込め、手段は捨てられる', () => {
     const st = memoryStorage();
-    expect(DEFAULT_SQUARE_CLIENT_ID).toBe('');
+    st.setItem(
+      'comiket-register-square-pending-v1',
+      JSON.stringify({ ...pending, tender: 'qr' }),
+    );
+    expect(loadSquarePending(st)).toEqual(pending);
+  });
+  it('client_idは端末保存を優先し、無ければ定数（Production用ID）', () => {
+    const st = memoryStorage();
+    expect(DEFAULT_SQUARE_CLIENT_ID).toMatch(/^sq0idp-/);
     expect(loadSquareClientId(st)).toBe(DEFAULT_SQUARE_CLIENT_ID);
     saveSquareClientId(' sq0idp-saved ', st);
     expect(loadSquareClientId(st)).toBe('sq0idp-saved');
@@ -161,7 +167,7 @@ describe('Square売上の台帳集計', () => {
   it('エントリはレジ金に入らない形（received/change空）', () => {
     expect(squareSale.paymentMethod).toBe('square');
     expect(squareSale.squareTransactionId).toBe('tx1');
-    expect(squareSale.squareTender).toBe('card');
+    expect(squareSale.squareTender).toBeUndefined();
     expect(squareSale.received).toEqual({});
     expect(squareSale.change).toEqual({});
   });
@@ -207,5 +213,44 @@ describe('Square売上の台帳集計', () => {
     expect(agg.drawerTotal).toBe(1000);
     expect(agg.squareTotal).toBe(0);
     expect(agg.users['ミチザワ'].allocation).toBe(1000);
+  });
+});
+
+describe('Sandbox用client_id警告・遷移無効化', () => {
+  it('sandbox-で始まる値を判定する（前後空白許容）', () => {
+    expect(isSandboxSquareClientId('sandbox-sq0idb-xxxx')).toBe(true);
+    expect(isSandboxSquareClientId(' sandbox-sq0idb-xxxx ')).toBe(true);
+    expect(isSandboxSquareClientId('sq0idp-xxxx')).toBe(false);
+    expect(isSandboxSquareClientId('')).toBe(false);
+  });
+  it('警告文はProduction ID設定を促す', () => {
+    expect(SQUARE_SANDBOX_WARNING).toBe(
+      'Sandbox用IDです。ProductionのApplication ID（sq0idp-…）を設定してください');
+  });
+  it('Sandbox用IDではSquareアプリを開けない', () => {
+    expect(canOpenSquareApp('sandbox-sq0idb-xxxx', { demo: false, total: 1000 })).toBe(false);
+    expect(canOpenSquareApp('sq0idp-xxxx', { demo: false, total: 1000 })).toBe(true);
+    expect(canOpenSquareApp('', { demo: false, total: 1000 })).toBe(false);
+    expect(canOpenSquareApp('sq0idp-xxxx', { demo: true, total: 1000 })).toBe(false);
+    expect(canOpenSquareApp('sq0idp-xxxx', { demo: false, total: 0 })).toBe(false);
+  });
+});
+
+describe('履歴の取消ボタン表示', () => {
+  it('Square経由の売上は取消ボタンを空白で隠す（枠は残る）', () => {
+    const e = { type: 'sale' as const, paymentMethod: 'square' as const };
+    expect(hasCancelSlot(e, false)).toBe(true);
+    expect(isCancelButtonHidden(e, false)).toBe(true);
+  });
+  it('現金売上・入出金等は現行通り取消可', () => {
+    expect(isCancelButtonHidden({ paymentMethod: 'cash' }, false)).toBe(false);
+    expect(isCancelButtonHidden({}, false)).toBe(false);
+    expect(hasCancelSlot({ type: 'reserve' }, false)).toBe(true);
+    expect(hasCancelSlot({ type: 'withdraw' }, false)).toBe(true);
+  });
+  it('ゲストは従来通り隠れ、取消記録・取消済みは枠なし', () => {
+    expect(isCancelButtonHidden({ paymentMethod: 'cash' }, true)).toBe(true);
+    expect(hasCancelSlot({ type: 'cancel' }, false)).toBe(false);
+    expect(hasCancelSlot({ type: 'sale' }, true)).toBe(false);
   });
 });
