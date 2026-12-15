@@ -1357,8 +1357,8 @@ function CartConfirmScreen(props: {
 
 /**
  * 会計方式選択画面（C01AC、矢切モードのみ）。
- * レジ「次へ」→ここで現金/Squareを選ぶ。カート明細・合計を表示し、
- * 数量変更はレジに戻って行う。現金→金種入力 C01AA、Square→C01AD。
+ * 会計確認「次へ」→ここで現金/Squareを選ぶ。カート明細・合計を表示する。
+ * 現金→金種入力 C01AA、Square→C01AD。「戻る」は会計確認へ戻る。
  */
 function PaymentMethodScreen(props: {
   lines: SaleLine[];
@@ -1425,7 +1425,6 @@ function PaymentMethodScreen(props: {
           ))}
         </Grid>
       </ScreenBody>
-      <ScreenNote>数量を変更する場合は「戻る」でレジへ戻ってください。</ScreenNote>
       <ConfirmGuide verb="選択後" action="次へ" />
       <ScreenActions className="toperation-compact">
         <Button onClick={props.onClose}>戻る</Button>
@@ -4547,9 +4546,8 @@ export default function App() {
                   className={cartCount > 0 ? 'tbtn-set-blink' : undefined}
                   disabled={cartCount === 0}
                   onClick={() => {
-                    // 矢切は会計方式選択（現金/Square）、makuは従来の会計確認
-                    if (mode && usesSquare(mode)) setPaymentMethodOpen(true);
-                    else setConfirmOpen(true);
+                    // 全モード共通でまず会計確認（明細・数量変更・削除）を通す
+                    setConfirmOpen(true);
                   }}
                 >
                   次へ
@@ -5067,7 +5065,9 @@ export default function App() {
       onClose={() => setConfirmOpen(false)}
       onNext={() => {
         setConfirmOpen(false);
-        setCheckoutOpen(true);
+        // 矢切は会計方式選択（現金/Square）、makuは従来通り金種入力へ
+        if (mode && usesSquare(mode)) setPaymentMethodOpen(true);
+        else setCheckoutOpen(true);
       }}
       onClear={() => {
         setCart({});
@@ -5086,7 +5086,10 @@ export default function App() {
       lines={cartLines}
       total={cartTotal}
       count={cartCount}
-      onClose={() => setPaymentMethodOpen(false)}
+      onClose={() => {
+        setPaymentMethodOpen(false);
+        setConfirmOpen(true);
+      }}
       onSelect={(method) => {
         setPaymentMethodOpen(false);
         if (method === 'cash') setCheckoutOpen(true);

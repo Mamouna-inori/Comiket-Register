@@ -70,8 +70,9 @@ Firebase Realtime Database 連携、GitHub Pages 配信前提（公開URL: https
   受け取り不足は「会計を確定」押下時に赤帯で表示され確定しない。お釣りをちょうど作れない場合は確定押下で警告し、もう一度押すと確定でき、作れる範囲の提案＋不足額をお釣り画面に表示する（不足分は調整記録、実渡し金種の入力はお釣り画面）。
   表の数値列は固定幅（table-layout固定＋等幅数字）で、桁数が変わっても
   列幅が変わらない（全表共通）
-- Square決済（矢切モードのみ）: レジ「次へ」で会計方式選択（C01AC、
-  現金/Square）へ進み、SquareはSquare決済画面（C01AD）から
+- Square決済（矢切モードのみ）: レジ「次へ」で会計確認（明細・数量変更・
+  削除）を通し、その「次へ」で会計方式選択（C01AC、現金/Square、
+  戻るは会計確認へ）へ進み、SquareはSquare決済画面（C01AD）から
   Point of Sale APIモバイルWeb方式でSquare POSレジアプリへ金額を渡して
   遷移する（支払手段は両方同時指定しSquareアプリ側で客が選ぶ。
   iOS: [CREDIT_CARD, PAYPAY]、Android: TENDER_CARD,TENDER_PAYPAY）。
