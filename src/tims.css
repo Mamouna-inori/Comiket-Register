@@ -1188,3 +1188,7 @@ table.tsummary-compact th,table.tsummary-compact td{height:24px;padding:1px 6px;
 
 /* ゲスト制限で消したボタン: 場所だけ残してレイアウトを変えない */
 .tguest-hidden{visibility:hidden!important;pointer-events:none!important}
+/* 会計方式選択・Square決済（C01AC/C01AD） */
+.tsquare-method-grid{margin-top:8px;flex-shrink:0}
+.tsquare-layout .tchoice-btn{height:60px}
+@media (max-height:760px){.tsquare-layout .tchoice-btn{height:52px}}

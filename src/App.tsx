@@ -26,6 +26,7 @@ import {
   ALL_MODES,
   addCounts,
   usesSharedCatalog,
+  usesSquare,
   countsTotal,
   emptyCounts,
   isSetItem,
@@ -64,6 +65,23 @@ import {
 } from './lib/peer';
 import { collectUserNames, membershipModesOf, unionNames, validateUserName } from './lib/users';
 import { PASSWORD_LENGTH, authKey, isAuthedForMode, requiresPassword, verifyModePassword } from './lib/auth';
+import {
+  SQUARE_CALLBACK_URL,
+  SQUARE_TENDER_LABEL,
+  SquarePending,
+  SquareTender,
+  buildSquareSaleEntry,
+  buildSquareUrl,
+  clearSquarePending,
+  isTransactionProcessed,
+  loadSquareClientId,
+  loadSquarePending,
+  markTransactionProcessed,
+  parseSquareCallback,
+  saveSquareClientId,
+  saveSquarePending,
+  stripSquareCallbackParams,
+} from './lib/square';
 import {
   UserManageOrigin,
   resolveUserEditSelection,
@@ -1087,11 +1105,15 @@ function entryAmount(e: LedgerEntry): number {
 
 function entryDetail(e: LedgerEntry): string {
   if (e.type === 'sale') {
-    return (e.items ?? []).map((l) =>
+    const method = e.paymentMethod === 'square'
+      ? `Square（${e.squareTender ? SQUARE_TENDER_LABEL[e.squareTender] : '決済'}）`
+      : '';
+    const items = (e.items ?? []).map((l) =>
       l.components && l.components.length > 0
         ? `${l.name}×${l.qty}（${l.components.map((c) => `${c.name}×${c.qty}`).join('・')}）`
         : `${l.name}×${l.qty}`,
     ).join('、');
+    return method ? `${method}・${items}` : items;
   }
   if (e.type === 'cancel') return e.note ?? 'エントリを取り消し';
   if (e.type === 'transfer-out' || e.type === 'transfer-in') {
@@ -1329,6 +1351,282 @@ function CartConfirmScreen(props: {
   );
 }
 
+/**
+ * 会計方式選択画面（C01AC、矢切モードのみ）。
+ * レジ「次へ」→ここで現金/Squareを選ぶ。カート明細・合計を表示し、
+ * 数量変更はレジに戻って行う。現金→金種入力 C01AA、Square→C01AD。
+ */
+function PaymentMethodScreen(props: {
+  lines: SaleLine[];
+  total: number;
+  count: number;
+  onClose: () => void;
+  onSelect: (method: 'cash' | 'square') => void;
+}) {
+  const [method, setMethod] = useState<'cash' | 'square' | null>(null);
+  const pager = usePager(props.lines.length, 52, { reservedHeight: 190 });
+  return (
+    <FullScreen code="C01AC" title="会計方式選択" trackDirty={false} onClose={props.onClose}>
+      <ScreenBody>
+        <div className="ttable-wrap tconfirm-wrap" ref={pager.ref}>
+          <table className="ttable tconfirm-table">
+            <thead>
+              <tr>
+                <th>頒布物</th>
+                <th className="num col-confirm-price">単価</th>
+                <th className="num col-confirm-qty">数量</th>
+                <th className="num col-confirm-amount">金額</th>
+              </tr>
+            </thead>
+            <tbody>
+              {props.lines.slice(pager.start, pager.end).map((l) => (
+                <tr key={l.itemId} className="tconfirm-row">
+                  <td>
+                    <span className="tcart-name">{l.name}</span>
+                    <span className="tcart-recipient">
+                      受取: {(l.recipients ?? [l.recipient]).join('・')}
+                    </span>
+                  </td>
+                  <td className="num">{yen(l.price)}</td>
+                  <td className="num">{l.qty}</td>
+                  <td className="num">{yen(l.price * l.qty)}</td>
+                </tr>
+              ))}
+              <tr className="ttotal">
+                <td>合計（{props.count}点）</td>
+                <td />
+                <td />
+                <td className="num">{yen(props.total)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <Grid container spacing={1} className="tsquare-method-grid">
+          {([
+            { value: 'cash' as const, label: '現金', sub: '受け取った金種を入力' },
+            { value: 'square' as const, label: 'Square', sub: 'カード・電子マネー・QR' },
+          ]).map((o) => (
+            <Grid key={o.value} size={{ xs: 6 }}>
+              <Button
+                className={method === o.value
+                  ? 'tchoice-btn tbtn-immediate tbtn-selected'
+                  : 'tchoice-btn tbtn-immediate'}
+                aria-pressed={method === o.value}
+                onClick={() => setMethod(method === o.value ? null : o.value)}
+              >
+                <span>{o.label}</span>
+                <span className="tchoice-sub">{o.sub}</span>
+              </Button>
+            </Grid>
+          ))}
+        </Grid>
+      </ScreenBody>
+      <ScreenNote>数量を変更する場合は「戻る」でレジへ戻ってください。</ScreenNote>
+      <ConfirmGuide verb="選択後" action="次へ" />
+      <ScreenActions className="toperation-compact">
+        <Button onClick={props.onClose}>戻る</Button>
+        <PageNav pager={pager} />
+        <Box sx={{ flex: 1 }} />
+        <Button
+          variant="contained"
+          className={method ? 'tbtn-set-blink' : undefined}
+          disabled={!method || props.lines.length === 0}
+          onClick={() => method && props.onSelect(method)}
+        >
+          次へ
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
+/**
+ * Square決済画面（C01AD、矢切モードのみ）。
+ * 支払手段（カード・電子マネー／QR）を選び、Square POSレジアプリへ
+ * 金額を渡して遷移する（Point of Sale APIモバイルWeb方式）。
+ * client_idは端末ごとに設定・保存。未設定でも手動記録で運用できる。
+ */
+function SquareScreen(props: {
+  total: number;
+  count: number;
+  initialTender: SquareTender;
+  error: string;
+  onClose: () => void;
+  onOpenSquare: (tender: SquareTender, clientId: string) => void;
+  onManualRecord: (tender: SquareTender) => void;
+  onNotice: (s: string) => void;
+}) {
+  const [tender, setTender] = useState<SquareTender>(props.initialTender);
+  const [clientId, setClientId] = useState(loadSquareClientId);
+  const [manualConfirm, setManualConfirm] = useState(false);
+  const canOpen = clientId.trim() !== '' && !isDemo && props.total > 0;
+  const copyCallback = () => {
+    const done = () => props.onNotice('コールバックURLをコピーしました');
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(SQUARE_CALLBACK_URL).then(done).catch(() => {
+        props.onNotice('コピーできませんでした');
+      });
+    } else {
+      props.onNotice('コピーできませんでした');
+    }
+  };
+  if (manualConfirm) {
+    return (
+      <FullScreen code="C01AD" title="Square手動記録確認" trackDirty={false} onClose={() => setManualConfirm(false)}>
+        <ScreenBody>
+          <Alert severity="error" sx={{ mb: 1 }}>
+            Squareで決済済みとして記録します
+          </Alert>
+          <div className="ttable-wrap">
+            <table className="ttable tpeer-status">
+              <tbody>
+                <tr><th>合計</th><td className="num">{yen(props.total)}（{props.count}点）</td></tr>
+                <tr><th>支払手段</th><td>{SQUARE_TENDER_LABEL[tender]}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </ScreenBody>
+        <ScreenNote>
+          Squareアプリで手入力決済した場合用です。決済が完了していることを確認してから記録してください。
+        </ScreenNote>
+        <ConfirmGuide verb="内容を確認後" action="記録する" />
+        <ScreenActions>
+          <Button onClick={() => setManualConfirm(false)}>戻る</Button>
+          <Box sx={{ flex: 1 }} />
+          <Button
+            variant="contained"
+            className="tbtn-set-blink"
+            onClick={() => props.onManualRecord(tender)}
+          >
+            記録する
+          </Button>
+        </ScreenActions>
+      </FullScreen>
+    );
+  }
+  return (
+    <FullScreen code="C01AD" title="Square決済" trackDirty={false} onClose={props.onClose}>
+      <ScreenBody>
+        <Box className="tpeer-layout tsquare-layout">
+          <div
+            className="tcheckout-total"
+            aria-label={`合計 ${yen(props.total)} ${props.count}点`}
+          >
+            <span>合計（{props.count}点）</span>
+            <span className="tcheckout-total-amount">{yen(props.total)}</span>
+          </div>
+          <Grid container spacing={1}>
+            {(Object.keys(SQUARE_TENDER_LABEL) as SquareTender[]).map((t) => (
+              <Grid key={t} size={{ xs: 6 }}>
+                <Button
+                  className={tender === t
+                    ? 'tchoice-btn tbtn-immediate tbtn-selected'
+                    : 'tchoice-btn tbtn-immediate'}
+                  aria-pressed={tender === t}
+                  onClick={() => setTender(t)}
+                >
+                  <span>{SQUARE_TENDER_LABEL[t]}</span>
+                </Button>
+              </Grid>
+            ))}
+          </Grid>
+          <div className="tsetting-table">
+            <TextSettingField
+              label="client_id"
+              code="C01AD"
+              title="client_id設定"
+              fieldLabel="client_id（Application ID）"
+              value={clientId}
+              emptyText="（未設定）"
+              allowEmpty
+              note="Square Developer Consoleで発行したApplication IDを入力してください。"
+              onChange={(v) => {
+                setClientId(v);
+                saveSquareClientId(v);
+              }}
+            />
+            <SettingRow
+              label="コピー"
+              ariaLabel="コールバックURLをコピー"
+              value={SQUARE_CALLBACK_URL}
+              onOpen={copyCallback}
+            />
+          </div>
+          {props.error && <Alert severity="error">{props.error}</Alert>}
+        </Box>
+      </ScreenBody>
+      <ScreenNote>
+        {isDemo
+          ? 'デモモードではSquareアプリへ遷移できません。「決済済みとして記録」で確認できます。'
+          : clientId.trim() === ''
+            ? 'client_id未設定のためSquareアプリを開けません。Developer ConsoleでコールバックURL（上記）を登録し、client_idを設定してください。手動記録はそのまま使えます。'
+            : '「Squareアプリを開く」で決済し、完了するとこのレジへ戻って自動で記録されます。'}
+      </ScreenNote>
+      <ConfirmGuide verb="支払手段を選択後" action="Squareアプリを開く" />
+      <ScreenActions className="toperation-compact">
+        <Button onClick={props.onClose}>戻る</Button>
+        <Box sx={{ flex: 1 }} />
+        <Button onClick={() => setManualConfirm(true)}>
+          Squareで決済済みとして記録
+        </Button>
+        <Button
+          variant="contained"
+          className={canOpen ? 'tbtn-set-blink' : undefined}
+          disabled={!canOpen}
+          onClick={() => props.onOpenSquare(tender, clientId.trim())}
+        >
+          Squareアプリを開く
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
+/** Square決済完了画面（C01AD。コールバック成功・手動記録の後） */
+function SquareDoneScreen(props: {
+  total: number;
+  tender: SquareTender;
+  transactionId?: string;
+  manual?: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <FullScreen code="C01AD" title="Square決済完了" trackDirty={false} onClose={props.onClose}>
+      <ScreenBody>
+        <Box className="tpeer-layout">
+          <Alert severity="success">
+            Square決済を記録しました（{yen(props.total)}）
+          </Alert>
+          <div className="ttable-wrap">
+            <table className="ttable tpeer-status">
+              <tbody>
+                <tr><th>合計</th><td className="num">{yen(props.total)}</td></tr>
+                <tr><th>支払手段</th><td>{SQUARE_TENDER_LABEL[props.tender]}</td></tr>
+                {props.transactionId && (
+                  <tr><th>取引ID</th><td>{props.transactionId}</td></tr>
+                )}
+                {props.manual && (
+                  <tr><th>記録方法</th><td>手動記録</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Box>
+      </ScreenBody>
+      <ScreenNote>
+        Square売上はレジ金に入りません（後日入金・手数料未控除）。精算では現金配分と分けて表示されます。
+      </ScreenNote>
+      <ConfirmGuide verb="内容を確認後" action="次へ" />
+      <ScreenActions>
+        <Box sx={{ flex: 1 }} />
+        <Button variant="contained" className="tbtn-set-blink" onClick={props.onClose}>
+          次へ
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
 function CheckoutScreen(props: {
   lines: SaleLine[];
   total: number;
@@ -1384,6 +1682,7 @@ function CheckoutScreen(props: {
       total: props.total,
       received: normalizeCounts(received),
       change: normalizeCounts(actualChange),
+      paymentMethod: 'cash',
     };
     const adjust: LedgerEntry | null =
       diff !== 0
@@ -3158,6 +3457,14 @@ export default function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   // 会計確認画面（レジ「次へ」→確認→金種入力→お釣り）
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // 会計方式選択（C01AC）・Square決済（C01AD）。矢切モードのみ
+  const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
+  const [squareOpen, setSquareOpen] = useState(false);
+  const [squareTender, setSquareTender] = useState<SquareTender>('card');
+  const [squareError, setSquareError] = useState('');
+  const [squareDone, setSquareDone] = useState<{
+    total: number; tender: SquareTender; transactionId?: string; manual?: boolean;
+  } | null>(null);
   // 数量設定画面の対象（レジ／会計確認のどちらからでも開く）
   const [qtyTargetId, setQtyTargetId] = useState<string | null>(null);
   // 会計確定後のお釣り表示画面（確定時点のスナップショット）
@@ -3206,6 +3513,69 @@ export default function App() {
       requestErrorBeep();
     }
   }, [peerState.disconnectSeq]);
+  // Squareコールバック処理（起動時に一度だけ）。
+  // 成功: 保留会計を一度だけ売上記録（取引IDで重複防止）して完了画面。
+  // エラー/キャンセル: カートを復元してSquare画面へ戻し赤帯表示。
+  const squareCallbackDoneRef = useRef(false);
+  useEffect(() => {
+    if (squareCallbackDoneRef.current) return;
+    squareCallbackDoneRef.current = true;
+    const result = parseSquareCallback(window.location.search);
+    if (!result) return;
+    window.history.replaceState(
+      window.history.state, '', stripSquareCallbackParams(window.location.href),
+    );
+    const pending = loadSquarePending();
+    if (!pending) {
+      setNotice('Square決済の結果を受け取りましたが、保留会計が見つかりません');
+      requestErrorBeep();
+      return;
+    }
+    if (result.state && result.state !== pending.id) {
+      setNotice('Square決済の結果が保留会計と一致しません');
+      requestErrorBeep();
+      return;
+    }
+    if (result.status === 'ok') {
+      clearSquarePending();
+      if (Boolean(pending.demo) !== isDemo) {
+        // デモ保留会計が本番URLへ戻った等。誤記録防止のため記録しない
+        setNotice('Square決済が完了しましたが、デモ会計のため記録しませんでした');
+        return;
+      }
+      if (isTransactionProcessed(result.transactionId)) {
+        setNotice('このSquare決済は記録済みです');
+        return;
+      }
+      writeEntry(
+        pending.eventId,
+        buildSquareSaleEntry(pending, newId(), result.transactionId),
+      );
+      if (result.transactionId) markTransactionProcessed(result.transactionId);
+      setSelection({ mode: pending.mode, user: pending.user, eventId: pending.eventId });
+      setCart({});
+      setTab('register');
+      setSquareDone({
+        total: pending.total,
+        tender: pending.tender,
+        transactionId: result.transactionId,
+      });
+      setNotice(`Square決済を記録しました（${yen(pending.total)}）`);
+    } else {
+      const restored: Record<string, number> = {};
+      for (const l of pending.lines) restored[l.itemId] = (restored[l.itemId] ?? 0) + l.qty;
+      setSelection({ mode: pending.mode, user: pending.user, eventId: pending.eventId });
+      setCart(restored);
+      setTab('register');
+      setSquareTender(pending.tender);
+      setSquareError(
+        `Square決済が完了しませんでした${result.errorCode ? `（${result.errorCode}）` : ''}。カートは保持しています。`,
+      );
+      setSquareOpen(true);
+      requestErrorBeep();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useWakeLock(wakeLock);
 
   // キオスク端末（?kiosk=1）: 消灯防止を自動ONし、最初のタップで全画面化する
@@ -3934,6 +4304,9 @@ export default function App() {
       setPeerOrigin(null);
       setCheckoutOpen(false);
       setConfirmOpen(false);
+      setPaymentMethodOpen(false);
+      setSquareOpen(false);
+      setSquareDone(null);
       setQtyTargetId(null);
       setChangeResult(null);
       setReserveOpen(false);
@@ -4188,14 +4561,18 @@ export default function App() {
                   variant="contained"
                   className={cartCount > 0 ? 'tbtn-set-blink' : undefined}
                   disabled={cartCount === 0}
-                  onClick={() => setConfirmOpen(true)}
+                  onClick={() => {
+                    // 矢切は会計方式選択（現金/Square）、makuは従来の会計確認
+                    if (mode && usesSquare(mode)) setPaymentMethodOpen(true);
+                    else setConfirmOpen(true);
+                  }}
                 >
                   次へ
                 </Button>
               </Box>
             </Box>
           </Box>
-          {!confirmOpen && qtyScreenNode}
+          {!confirmOpen && !paymentMethodOpen && !squareOpen && qtyScreenNode}
           </>
         )}
 
@@ -4428,7 +4805,7 @@ export default function App() {
                     {allocation === 0 && '（支払い済み）'}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" className="tsummary-overall" sx={{ mb: 1 }}>
-                    全体：総売上 {yen(agg.totalSales)}（{agg.saleCount}会計）　レジ金 {yen(agg.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
+                    全体：総売上 {yen(agg.totalSales)}（{agg.saleCount}会計）{agg.squareTotal > 0 && <>　うちSquare {yen(agg.squareTotal)}（{agg.squareCount}会計）</>}　レジ金 {yen(agg.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
                     {progress.overpaidTotal > 0 && (
                       <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
                     )}
@@ -4481,8 +4858,16 @@ export default function App() {
                                 <td className="num col-amount">{yen(-(st?.transferredOut ?? 0))}</td>
                               </tr>
                             )}
+                            {(st?.squareSales ?? 0) !== 0 && (
+                              <tr>
+                                <td className="col-summary-label">Square分（手数料未控除）</td>
+                                <td className="num col-amount">{yen(st?.squareSales ?? 0)}</td>
+                                <td className="col-summary-label">現金売上</td>
+                                <td className="num col-amount">{yen((st?.sales ?? 0) - (st?.squareSales ?? 0))}</td>
+                              </tr>
+                            )}
                             <tr className="ttotal">
-                              <td>配分額</td>
+                              <td>{(st?.squareSales ?? 0) !== 0 ? '現金配分額' : '配分額'}</td>
                               <td className="num">{yen(allocation)}</td>
                               <td>金種配分</td>
                               <td className="num">{yen(settlement.allocatedAmount[u] ?? 0)}</td>
@@ -4532,6 +4917,7 @@ export default function App() {
                   全体集計 — 総売上 {yen(agg.totalSales)}（{agg.saleCount}会計）
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {agg.squareTotal > 0 && <>うちSquare売上 {yen(agg.squareTotal)}（{agg.squareCount}会計・手数料未控除、現金配分には含めません）　</>}
                   レジ金 {yen(agg.drawerTotal)}　未払い配分 {yen(progress.unpaidTotal)}
                   {progress.overpaidTotal > 0 && (
                     <span style={{ color: TIMS.red }}>　渡し過ぎ {yen(progress.overpaidTotal)}</span>
@@ -4656,7 +5042,7 @@ export default function App() {
 
   const subScreenOpen = Boolean(
     lockTarget ||
-    checkoutOpen || confirmOpen || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
+    checkoutOpen || confirmOpen || paymentMethodOpen || squareOpen || squareDone || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
     settlementPay || itemScreen || eventScreenOpen || cancelTarget ||
     userNameScreen || userManageOpen || peerOpen,
   );
@@ -4709,6 +5095,93 @@ export default function App() {
       qtyScreen={qtyScreenNode}
     />
   )}
+  {paymentMethodOpen && user && eventId && mode && usesSquare(mode) && (
+    <PaymentMethodScreen
+      lines={cartLines}
+      total={cartTotal}
+      count={cartCount}
+      onClose={() => setPaymentMethodOpen(false)}
+      onSelect={(method) => {
+        setPaymentMethodOpen(false);
+        if (method === 'cash') setCheckoutOpen(true);
+        else {
+          setSquareError('');
+          setSquareOpen(true);
+        }
+      }}
+    />
+  )}
+  {squareOpen && user && eventId && mode && usesSquare(mode) && (
+    <SquareScreen
+      total={cartTotal}
+      count={cartCount}
+      initialTender={squareTender}
+      error={squareError}
+      onClose={() => {
+        setSquareOpen(false);
+        setPaymentMethodOpen(true);
+      }}
+      onNotice={setNotice}
+      onOpenSquare={(tender, clientId) => {
+        const pending: SquarePending = {
+          id: newId(),
+          mode,
+          eventId,
+          user,
+          lines: cartLines,
+          total: cartTotal,
+          tender,
+          createdAt: Date.now(),
+          ...(isDemo ? { demo: true } : {}),
+        };
+        saveSquarePending(pending);
+        const notes = `${currentEvent?.name ?? ''} ${cartLines.map((l) => `${l.name}x${l.qty}`).join(' ')}`.slice(0, 200);
+        window.location.href = buildSquareUrl(
+          {
+            clientId,
+            callbackUrl: SQUARE_CALLBACK_URL,
+            total: cartTotal,
+            tender,
+            state: pending.id,
+            notes,
+          },
+          navigator.userAgent,
+        );
+      }}
+      onManualRecord={(tender) => {
+        const pending: SquarePending = {
+          id: newId(),
+          mode,
+          eventId,
+          user,
+          lines: cartLines,
+          total: cartTotal,
+          tender,
+          createdAt: Date.now(),
+          ...(isDemo ? { demo: true } : {}),
+        };
+        writeEntry(eventId, buildSquareSaleEntry(pending, newId()));
+        clearSquarePending();
+        setCart({});
+        setSquareOpen(false);
+        setSquareDone({ total: cartTotal, tender, manual: true });
+        if (soundOn) confirmBeep();
+        setNotice(`Square決済を記録しました（${yen(cartTotal)}）`);
+      }}
+    />
+  )}
+  {squareDone && (
+    <SquareDoneScreen
+      total={squareDone.total}
+      tender={squareDone.tender}
+      transactionId={squareDone.transactionId}
+      manual={squareDone.manual}
+      onClose={() => {
+        setSquareDone(null);
+        setTab('register');
+      }}
+    />
+  )}
   {checkoutOpen && user && eventId && (
     <CheckoutScreen
       lines={cartLines}
@@ -4717,7 +5190,9 @@ export default function App() {
       actor={user}
       onClose={() => {
         setCheckoutOpen(false);
-        setConfirmOpen(true);
+        // 矢切は会計方式選択へ、makuは会計確認へ戻る
+        if (mode && usesSquare(mode)) setPaymentMethodOpen(true);
+        else setConfirmOpen(true);
       }}
       onConfirm={(sale, adjust, result) => {
         writeEntry(eventId, sale);
@@ -4815,6 +5290,8 @@ export default function App() {
         取消は逆仕訳として記録され、元の記録は履歴に残ります。在庫・レジ金・売上は自動で戻ります。
         {(cancelTarget.type === 'transfer-out' || cancelTarget.type === 'transfer-in') &&
           ' モード間受け渡しのため、相手モードのペア記録も同時に取り消されます。'}
+        {cancelTarget.paymentMethod === 'square' &&
+          ' Square決済の取消は台帳のみで、Square側の返金は別途Squareアプリ／ダッシュボードで行ってください。'}
       </ScreenNote>
       <ConfirmGuide verb="内容を確認後" action="取り消す" />
       <ScreenActions>
@@ -4972,6 +5449,9 @@ export default function App() {
         'sub',
         checkoutOpen ? 'checkout' : '',
         confirmOpen ? 'confirm' : '',
+        paymentMethodOpen ? 'payment-method' : '',
+        squareOpen ? 'square' : '',
+        squareDone ? 'square-done' : '',
         changeResult ? 'change' : '',
         reserveOpen ? 'reserve' : '',
         withdrawOpen ? 'withdraw' : '',

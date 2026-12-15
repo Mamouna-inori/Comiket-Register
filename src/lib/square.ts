@@ -1,0 +1,289 @@
+import { LedgerEntry, ModeId, SaleLine, normalizeArray } from './types';
+
+/**
+ * Square Point of Sale API（モバイルWeb方式）連携。矢切モードのみ。
+ * レジWebAppから金額を渡してSquare POSレジアプリへ遷移し、
+ * コールバックURLへ戻ってきた結果で売上を記録する。
+ * Square側に渡せるのは金額のみ（品目明細は台帳側に残る）。
+ *
+ * tender名は公式 Mobile Web Technical Reference で確認済み:
+ * - iOS: supported_tender_types の CREDIT_CARD（日本では電子マネー含む）/ PAYPAY
+ * - Android: com.squareup.pos.TENDER_CARD / TENDER_PAYPAY
+ * （https://developer.squareup.com/docs/pos-api/web-technical-reference）
+ */
+
+export type SquareTender = 'card' | 'qr';
+
+export const SQUARE_TENDER_LABEL: Record<SquareTender, string> = {
+  card: 'カード・電子マネー',
+  qr: 'QRコード決済',
+};
+
+/**
+ * コールバックURL固定値。Developer Console登録値と完全一致が必要なため、
+ * 現在のページURL（デモ等のクエリ付き）ではなくこの値を使う。
+ */
+export const SQUARE_CALLBACK_URL = 'https://mamouna.net/Comiket-Register/';
+
+/**
+ * Square client_id（Application ID）の既定値。後日ここへハードコードする前提で
+ * 初期値は空文字。端末保存の設定値があればそちらを優先し、無ければこの定数を使う。
+ */
+export const DEFAULT_SQUARE_CLIENT_ID = '';
+
+/** client_id の保存キー（端末ごと。Developer Consoleで発行する公開ID） */
+export const SQUARE_CLIENT_ID_KEY = 'comiket-register-square-client-id-v1';
+/** 遷移前に保存する保留会計のキー */
+export const SQUARE_PENDING_KEY = 'comiket-register-square-pending-v1';
+/** 記録済みSquare取引ID（重複記録防止） */
+export const SQUARE_PROCESSED_KEY = 'comiket-register-square-processed-v1';
+
+export interface SquarePending {
+  /** 保留会計ID（state / REQUEST_METADATA で照合する） */
+  id: string;
+  mode: ModeId;
+  eventId: string;
+  /** 操作ユーザー（ゲスト可） */
+  user: string;
+  lines: SaleLine[];
+  total: number;
+  tender: SquareTender;
+  createdAt: number;
+  demo?: boolean;
+}
+
+export interface SquareCallbackResult {
+  status: 'ok' | 'error';
+  transactionId?: string;
+  clientTransactionId?: string;
+  errorCode?: string;
+  errorDescription?: string;
+  /** state / REQUEST_METADATA（保留会計ID） */
+  state?: string;
+}
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function defaultStorage(): StorageLike | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSquareClientId(storage: StorageLike | null = defaultStorage()): string {
+  try {
+    const saved = (storage?.getItem(SQUARE_CLIENT_ID_KEY) ?? '').trim();
+    return saved || DEFAULT_SQUARE_CLIENT_ID;
+  } catch {
+    return DEFAULT_SQUARE_CLIENT_ID;
+  }
+}
+
+export function saveSquareClientId(
+  clientId: string,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    const v = clientId.trim();
+    if (v) storage?.setItem(SQUARE_CLIENT_ID_KEY, v);
+    else storage?.removeItem(SQUARE_CLIENT_ID_KEY);
+  } catch { /* 保存できない環境では無視 */ }
+}
+
+export function saveSquarePending(
+  pending: SquarePending,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem(SQUARE_PENDING_KEY, JSON.stringify(pending));
+  } catch { /* ignore */ }
+}
+
+export function loadSquarePending(
+  storage: StorageLike | null = defaultStorage(),
+): SquarePending | null {
+  try {
+    const raw = storage?.getItem(SQUARE_PENDING_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as SquarePending;
+    if (!p || typeof p.id !== 'string' || typeof p.eventId !== 'string' ||
+        typeof p.user !== 'string' || typeof p.total !== 'number' ||
+        !Array.isArray(p.lines) || p.lines.length === 0) return null;
+    return { ...p, lines: normalizeArray<SaleLine>(p.lines) };
+  } catch {
+    return null;
+  }
+}
+
+export function clearSquarePending(storage: StorageLike | null = defaultStorage()): void {
+  try {
+    storage?.removeItem(SQUARE_PENDING_KEY);
+  } catch { /* ignore */ }
+}
+
+/** 記録済み取引ID一覧（直近100件だけ保持） */
+export function loadProcessedTransactionIds(
+  storage: StorageLike | null = defaultStorage(),
+): string[] {
+  try {
+    const raw = storage?.getItem(SQUARE_PROCESSED_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((v) => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markTransactionProcessed(
+  transactionId: string,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  if (!transactionId) return;
+  try {
+    const ids = loadProcessedTransactionIds(storage);
+    if (!ids.includes(transactionId)) ids.push(transactionId);
+    storage?.setItem(SQUARE_PROCESSED_KEY, JSON.stringify(ids.slice(-100)));
+  } catch { /* ignore */ }
+}
+
+export function isTransactionProcessed(
+  transactionId: string | undefined,
+  storage: StorageLike | null = defaultStorage(),
+): boolean {
+  if (!transactionId) return false;
+  return loadProcessedTransactionIds(storage).includes(transactionId);
+}
+
+/** 保留会計からSquare売上エントリを作る（レジ金には入らない） */
+export function buildSquareSaleEntry(
+  pending: SquarePending,
+  entryId: string,
+  transactionId?: string,
+): LedgerEntry {
+  return {
+    id: entryId,
+    type: 'sale',
+    createdAt: Date.now(),
+    actor: pending.user,
+    items: pending.lines,
+    total: pending.total,
+    received: {},
+    change: {},
+    paymentMethod: 'square',
+    ...(transactionId ? { squareTransactionId: transactionId } : {}),
+    squareTender: pending.tender,
+  };
+}
+
+export interface SquareRequest {
+  clientId: string;
+  callbackUrl: string;
+  total: number;
+  tender: SquareTender;
+  /** 保留会計ID（state / REQUEST_METADATA） */
+  state: string;
+  notes: string;
+}
+
+/** iOS: square-commerce-v1://payment/create?data=JSON */
+export function buildSquareIosUrl(req: SquareRequest): string {
+  const data = {
+    amount_money: { amount: String(req.total), currency_code: 'JPY' },
+    callback_url: req.callbackUrl,
+    client_id: req.clientId,
+    version: '1.3',
+    state: req.state,
+    notes: req.notes,
+    options: {
+      supported_tender_types: [req.tender === 'qr' ? 'PAYPAY' : 'CREDIT_CARD'],
+      auto_return: true,
+    },
+  };
+  return `square-commerce-v1://payment/create?data=${encodeURIComponent(JSON.stringify(data))}`;
+}
+
+/** Android: intent URL */
+export function buildSquareAndroidUrl(req: SquareRequest): string {
+  const tender = req.tender === 'qr'
+    ? 'com.squareup.pos.TENDER_PAYPAY'
+    : 'com.squareup.pos.TENDER_CARD';
+  const parts = [
+    'intent:#Intent',
+    'action=com.squareup.pos.action.CHARGE',
+    'package=com.squareup',
+    `S.browser_fallback_url=${req.callbackUrl}`,
+    `S.com.squareup.pos.WEB_CALLBACK_URI=${req.callbackUrl}`,
+    `S.com.squareup.pos.CLIENT_ID=${req.clientId}`,
+    'S.com.squareup.pos.API_VERSION=v2.1',
+    `i.com.squareup.pos.TOTAL_AMOUNT=${req.total}`,
+    'S.com.squareup.pos.CURRENCY_CODE=JPY',
+    `S.com.squareup.pos.TENDER_TYPES=${tender}`,
+    `S.com.squareup.pos.REQUEST_METADATA=${req.state}`,
+    `S.com.squareup.pos.NOTE=${encodeURIComponent(req.notes)}`,
+    'end',
+  ];
+  return parts.join(';');
+}
+
+export function isIosDevice(userAgent: string): boolean {
+  return /iPhone|iPad|iPod/.test(userAgent) ||
+    (/Macintosh/.test(userAgent) && typeof navigator !== 'undefined' &&
+      navigator.maxTouchPoints > 1);
+}
+
+export function buildSquareUrl(req: SquareRequest, userAgent: string): string {
+  return isIosDevice(userAgent) ? buildSquareIosUrl(req) : buildSquareAndroidUrl(req);
+}
+
+/**
+ * コールバックURLのクエリを解析する。Squareコールバックでなければ null。
+ * iOS: data クエリにJSON（status/transaction_id/error_code/state）
+ * Android: com.squareup.pos.* クエリ
+ */
+export function parseSquareCallback(search: string): SquareCallbackResult | null {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const data = params.get('data');
+  if (data) {
+    try {
+      const obj = JSON.parse(data) as Record<string, unknown>;
+      if (typeof obj.status !== 'string') return null;
+      return {
+        status: obj.status === 'ok' ? 'ok' : 'error',
+        transactionId: typeof obj.transaction_id === 'string' ? obj.transaction_id : undefined,
+        clientTransactionId:
+          typeof obj.client_transaction_id === 'string' ? obj.client_transaction_id : undefined,
+        errorCode: typeof obj.error_code === 'string' ? obj.error_code : undefined,
+        state: typeof obj.state === 'string' ? obj.state : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+  const prefix = 'com.squareup.pos.';
+  const has = [...params.keys()].some((k) => k.startsWith(prefix));
+  if (!has) return null;
+  const errorCode = params.get(`${prefix}ERROR_CODE`) ?? undefined;
+  const transactionId = params.get(`${prefix}SERVER_TRANSACTION_ID`) ?? undefined;
+  const clientTransactionId = params.get(`${prefix}CLIENT_TRANSACTION_ID`) ?? undefined;
+  return {
+    status: errorCode ? 'error' : 'ok',
+    transactionId,
+    clientTransactionId,
+    errorCode,
+    errorDescription: params.get(`${prefix}ERROR_DESCRIPTION`) ?? undefined,
+    state: params.get(`${prefix}REQUEST_METADATA`) ?? undefined,
+  };
+}
+
+/** コールバック用クエリを取り除いたURL（demo指定は残す） */
+export function stripSquareCallbackParams(url: string): string {
+  const u = new URL(url);
+  for (const key of [...u.searchParams.keys()]) {
+    if (key === 'data' || key.startsWith('com.squareup.pos.')) {
+      u.searchParams.delete(key);
+    }
+  }
+  return u.toString();
+}

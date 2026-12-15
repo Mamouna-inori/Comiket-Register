@@ -28,6 +28,11 @@ export function usesSharedCatalog(mode: ModeId): boolean {
   return YAKIRI_MODES.includes(mode);
 }
 
+/** Square決済（Point of Sale API連携）を使えるモードか（矢切両支部のみ） */
+export function usesSquare(mode: ModeId): boolean {
+  return YAKIRI_MODES.includes(mode);
+}
+
 export const ALL_MODES: ModeId[] = ['maku', 'yakiri', 'yakiri-kansai'];
 
 /**
@@ -254,6 +259,16 @@ export interface LedgerEntry {
   total?: number;
   received?: Counts;
   change?: Counts;
+  /**
+   * 支払方法。未設定の既存データは現金扱い。
+   * 'square' はSquare決済（矢切モードのみ）で、レジ金には入らないため
+   * received/change は空。売上配分（受取人按分）は現金と同じ。
+   */
+  paymentMethod?: 'cash' | 'square';
+  /** Square取引ID（コールバック成功時。手動記録時は未設定） */
+  squareTransactionId?: string;
+  /** Squareで選んだ支払手段（'card'=カード・電子マネー / 'qr'=QRコード決済） */
+  squareTender?: 'card' | 'qr';
   // adjust: deltaCounts はレジ金への符号付きデルタ、amount は配分額への加算分。
   // 通常 amount = sum(deltaCounts)。お釣り差額調整では deltaCounts={} で amount=差額。
   deltaCounts?: Counts;

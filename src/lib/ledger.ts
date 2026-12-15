@@ -18,14 +18,17 @@ import {
 export interface UserSummary {
   user: string;
   reserve: number;
+  /** 売上合計（現金＋Square） */
   sales: number;
+  /** Square売上分（レジ金に入らず、現金配分には含めない。手数料未控除） */
+  squareSales: number;
   withdrawn: number;
   adjust: number;
   /** 他モードから受け入れた額（transfer-in 合計） */
   transferredIn: number;
   /** 他モードへ送出した額（transfer-out 合計） */
   transferredOut: number;
-  /** 配分額 = 準備金 + 売上 - 出金 + 調整 + 受入 - 送出 */
+  /** 現金配分額 = 準備金 + 現金売上 - 出金 + 調整 + 受入 - 送出（Square分は含めない） */
   allocation: number;
   /** 追加で出金できる額（= allocation、負なら0） */
   withdrawable: number;
@@ -47,6 +50,9 @@ export interface Aggregate {
   users: Record<string, UserSummary>;
   items: Record<string, ItemSummary>;
   totalSales: number;
+  /** Square売上合計（手数料未控除） */
+  squareTotal: number;
+  squareCount: number;
   saleCount: number;
   cancelledIds: Set<string>;
   /** 集計対象（取消されていない・cancel自体でない）エントリ */
@@ -68,6 +74,7 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
         user: name,
         reserve: 0,
         sales: 0,
+        squareSales: 0,
         withdrawn: 0,
         adjust: 0,
         transferredIn: 0,
@@ -82,6 +89,8 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
 
   const items: Record<string, ItemSummary> = {};
   let totalSales = 0;
+  let squareTotal = 0;
+  let squareCount = 0;
   let saleCount = 0;
 
   const addToDrawer = (counts: Counts | undefined, sign: 1 | -1) => {
@@ -102,12 +111,19 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
         break;
       }
       case 'sale': {
-        addToDrawer(e.received, 1);
-        addToDrawer(e.change, -1);
+        const isSquare = e.paymentMethod === 'square';
+        if (isSquare) {
+          // Square売上はレジ金に入らない（後日入金・手数料控除）
+          squareCount++;
+        } else {
+          addToDrawer(e.received, 1);
+          addToDrawer(e.change, -1);
+        }
         saleCount++;
         for (const line of normalizeArray<SaleLine>(e.items)) {
           const amount = line.price * line.qty;
           totalSales += amount;
+          if (isSquare) squareTotal += amount;
           // 受取人別按分（1点あたり。セット／単品の複数受取人）で売上を配る。
           // 按分が無い／合計が価格と合わない旧データは recipient 全額に倒す
           const allocations = normalizeArray<SaleAllocation>(line.allocations)
@@ -115,10 +131,14 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
           if (allocations.length > 0 &&
               allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
             for (const a of allocations) {
-              ensureUser(a.recipient).sales += a.amount * line.qty;
+              const u = ensureUser(a.recipient);
+              u.sales += a.amount * line.qty;
+              if (isSquare) u.squareSales += a.amount * line.qty;
             }
           } else {
-            ensureUser(line.recipient).sales += amount;
+            const u = ensureUser(line.recipient);
+            u.sales += amount;
+            if (isSquare) u.squareSales += amount;
           }
           if (!items[line.itemId]) {
             items[line.itemId] = {
@@ -168,8 +188,10 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
   }
 
   for (const u of Object.values(users)) {
+    // 現金配分はSquare売上を除く（Square分は未収金として別表示）
     u.allocation =
-      u.reserve + u.sales - u.withdrawn + u.adjust + u.transferredIn - u.transferredOut;
+      u.reserve + (u.sales - u.squareSales) - u.withdrawn + u.adjust +
+      u.transferredIn - u.transferredOut;
     u.withdrawable = Math.max(u.allocation, 0);
   }
 
@@ -179,6 +201,8 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
     users,
     items,
     totalSales,
+    squareTotal,
+    squareCount,
     saleCount,
     cancelledIds,
     effective,
@@ -533,7 +557,8 @@ interface JournalRow {
  * 台帳を複式簿記形式のCSV文字列にする（UTF-8 BOM付き、会計ソフト取込想定）。
  * 列: 日付,借方科目,借方金額,貸方科目,貸方金額,摘要,相手/ユーザー,モード,イベント,操作者,台帳ID
  * 科目対応:
- * - 売上: 借方 現金 / 貸方 売上高（受取人別按分で1行ずつ、摘要に頒布物名×数量）
+ * - 売上: 借方 現金 / 貸方 売上高（受取人別按分で1行ずつ、摘要に頒布物名×数量）。
+ *   Square売上は借方 未収金（後日入金・手数料未控除）
  * - 予備金: 借方 現金 / 貸方 預り金（入れたユーザー）
  * - 出金・精算支払い: 借方 預り金 / 貸方 現金
  * - 調整: 増額（現金余剰・お釣り差額の不足分）は借方 現金 / 貸方 雑収入、
@@ -574,6 +599,7 @@ export function ledgerToJournalCsv(
     };
     switch (e.type) {
       case 'sale': {
+        const debit = e.paymentMethod === 'square' ? '未収金' : '現金';
         for (const line of normalizeArray<SaleLine>(e.items)) {
           const allocations = normalizeArray<SaleAllocation>(line.allocations)
             .filter((a) => a && typeof a.recipient === 'string' && Number.isFinite(a.amount));
@@ -581,10 +607,10 @@ export function ledgerToJournalCsv(
           if (allocations.length > 0 &&
               allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
             for (const a of allocations) {
-              push('現金', '売上高', a.amount * line.qty, summary, a.recipient);
+              push(debit, '売上高', a.amount * line.qty, summary, a.recipient);
             }
           } else {
-            push('現金', '売上高', line.price * line.qty, summary, line.recipient);
+            push(debit, '売上高', line.price * line.qty, summary, line.recipient);
           }
         }
         break;
