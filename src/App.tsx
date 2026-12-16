@@ -73,17 +73,23 @@ import {
   buildSquareSaleEntry,
   buildSquareUrl,
   canOpenSquareApp,
+  clearSquareLaunchMark,
   clearSquarePending,
   hasCancelSlot,
   isCancelButtonHidden,
+  isSameTabSquareCallback,
   isSandboxSquareClientId,
+  isSquareCompletionStorageEvent,
   isTransactionProcessed,
   loadSquareClientId,
+  loadSquareLaunchMark,
   loadSquarePending,
+  markSquareLaunch,
   markTransactionProcessed,
   parseSquareCallback,
   saveSquareClientId,
   saveSquarePending,
+  squareAuthRestoreKey,
   stripSquareCallbackParams,
 } from './lib/square';
 import {
@@ -1576,6 +1582,8 @@ function SquareDoneScreen(props: {
   total: number;
   transactionId?: string;
   manual?: boolean;
+  /** コールバックが別タブで開かれた（このタブは閉じて元タブへ戻る案内を出す） */
+  otherTab?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -1601,7 +1609,9 @@ function SquareDoneScreen(props: {
         </Box>
       </ScreenBody>
       <ScreenNote>
-        Square売上はレジ金に入りません（後日入金・手数料未控除）。精算では現金配分と分けて表示されます。
+        {props.otherTab
+          ? 'このタブは閉じて元のタブに戻ってください（元のタブでも完了表示になります）。'
+          : 'Square売上はレジ金に入りません（後日入金・手数料未控除）。精算では現金配分と分けて表示されます。'}
       </ScreenNote>
       <ConfirmGuide verb="内容を確認後" action="次へ" />
       <ScreenActions>
@@ -3449,8 +3459,10 @@ export default function App() {
   const [squareOpen, setSquareOpen] = useState(false);
   const [squareError, setSquareError] = useState('');
   const [squareDone, setSquareDone] = useState<{
-    total: number; transactionId?: string; manual?: boolean;
+    total: number; transactionId?: string; manual?: boolean; otherTab?: boolean;
   } | null>(null);
+  // このタブからSquareアプリへ遷移させた保留会計（別タブ完了の検知用）
+  const squareLaunchedRef = useRef<{ id: string; total: number } | null>(null);
   // 数量設定画面の対象（レジ／会計確認のどちらからでも開く）
   const [qtyTargetId, setQtyTargetId] = useState<string | null>(null);
   // 会計確定後のお釣り表示画面（確定時点のスナップショット）
@@ -3522,28 +3534,38 @@ export default function App() {
       requestErrorBeep();
       return;
     }
+    // コールバックが別タブで開かれると認証（メモリのみ）が無く、決済のたびに
+    // パスワード再入力になる。期限内の保留会計がある場合だけ、その
+    // モード・ユーザーで認証済み状態を復元する（成功・エラーとも。
+    // 通常リロードでは復元しない）。同一タブ判定はsessionStorageの印で行う。
+    const sameTab = isSameTabSquareCallback(pending.id, loadSquareLaunchMark());
+    clearSquareLaunchMark();
+    const restoreKey = squareAuthRestoreKey(pending);
+    if (restoreKey) setAuthedKey(restoreKey);
     if (result.status === 'ok') {
-      clearSquarePending();
       if (Boolean(pending.demo) !== isDemo) {
         // デモ保留会計が本番URLへ戻った等。誤記録防止のため記録しない
+        clearSquarePending();
         setNotice('Square決済が完了しましたが、デモ会計のため記録しませんでした');
         return;
       }
-      if (isTransactionProcessed(result.transactionId)) {
-        setNotice('このSquare決済は記録済みです');
-        return;
+      if (!isTransactionProcessed(result.transactionId)) {
+        writeEntry(
+          pending.eventId,
+          buildSquareSaleEntry(pending, newId(), result.transactionId),
+        );
+        if (result.transactionId) markTransactionProcessed(result.transactionId);
       }
-      writeEntry(
-        pending.eventId,
-        buildSquareSaleEntry(pending, newId(), result.transactionId),
-      );
-      if (result.transactionId) markTransactionProcessed(result.transactionId);
+      // 保留会計の消去は記録後に行う（元タブがstorageイベントで
+      // 「記録完了」を検知してカートを空にできるようにするため）
+      clearSquarePending();
       setSelection({ mode: pending.mode, user: pending.user, eventId: pending.eventId });
       setCart({});
       setTab('register');
       setSquareDone({
         total: pending.total,
         transactionId: result.transactionId,
+        otherTab: !sameTab,
       });
       setNotice(`Square決済を記録しました（${yen(pending.total)}）`);
     } else {
@@ -3560,6 +3582,38 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // 別タブでSquare会計が記録完了したら、元タブも完了状態へ同期する
+  // （コールバックが別タブで開かれると元タブはカートが残ったままになるため）。
+  // エラー復帰では保留会計が消えないので発火せず、カート維持で再試行できる。
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      const launched = squareLaunchedRef.current;
+      if (!launched) return;
+      if (!isSquareCompletionStorageEvent(e, launched.id)) return;
+      if (!squareOpen && !paymentMethodOpen && !confirmOpen) return;
+      squareLaunchedRef.current = null;
+      clearSquareLaunchMark();
+      setCart({});
+      setSquareOpen(false);
+      setPaymentMethodOpen(false);
+      setConfirmOpen(false);
+      setSquareError('');
+      setTab('register');
+      setSquareDone({ total: launched.total });
+      if (soundOn) confirmBeep();
+      setNotice(`Square決済を記録しました（${yen(launched.total)}）`);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [squareOpen, paymentMethodOpen, confirmOpen, soundOn]);
+  // 別タブで開かれたコールバックタブは、記録完了後に自動で閉じる試行をする
+  // （閉じられないブラウザでは完了画面の注記で手動クローズを案内する）。
+  // 同一タブで戻ってきた場合は閉じない。
+  useEffect(() => {
+    if (!squareDone?.otherTab) return;
+    const id = setTimeout(() => { window.close(); }, 500);
+    return () => clearTimeout(id);
+  }, [squareDone]);
   useWakeLock(wakeLock);
 
   // キオスク端末（?kiosk=1）: 消灯防止を自動ONし、最初のタップで全画面化する
@@ -5111,8 +5165,14 @@ export default function App() {
       }}
       onNotice={setNotice}
       onOpenSquare={(clientId) => {
+        // エラー復帰後の再試行では保留会計IDを引き継ぐ（元タブが
+        // 完了を検知できるようにするため）
+        const existing = loadSquarePending();
+        const reuseId = existing && existing.mode === mode &&
+          existing.eventId === eventId && existing.user === user &&
+          existing.total === cartTotal ? existing.id : newId();
         const pending: SquarePending = {
-          id: newId(),
+          id: reuseId,
           mode,
           eventId,
           user,
@@ -5122,6 +5182,9 @@ export default function App() {
           ...(isDemo ? { demo: true } : {}),
         };
         saveSquarePending(pending);
+        // 同一タブ判定の印（sessionStorage）と、別タブ完了検知用の記録
+        markSquareLaunch(pending.id);
+        squareLaunchedRef.current = { id: pending.id, total: pending.total };
         const notes = `${currentEvent?.name ?? ''} ${cartLines.map((l) => `${l.name}x${l.qty}`).join(' ')}`.slice(0, 200);
         window.location.href = buildSquareUrl(
           {
@@ -5147,6 +5210,8 @@ export default function App() {
         };
         writeEntry(eventId, buildSquareSaleEntry(pending, newId()));
         clearSquarePending();
+        clearSquareLaunchMark();
+        squareLaunchedRef.current = null;
         setCart({});
         setSquareOpen(false);
         setSquareDone({ total: cartTotal, manual: true });
@@ -5160,6 +5225,7 @@ export default function App() {
       total={squareDone.total}
       transactionId={squareDone.transactionId}
       manual={squareDone.manual}
+      otherTab={squareDone.otherTab}
       onClose={() => {
         setSquareDone(null);
         setTab('register');

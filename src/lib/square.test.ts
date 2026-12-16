@@ -2,23 +2,32 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SQUARE_CLIENT_ID,
   SQUARE_CALLBACK_URL,
+  SQUARE_PENDING_KEY,
+  SQUARE_PENDING_TTL_MS,
   SQUARE_SANDBOX_WARNING,
   SquarePending,
   buildSquareAndroidUrl,
   buildSquareIosUrl,
   buildSquareSaleEntry,
   canOpenSquareApp,
+  clearSquareLaunchMark,
   clearSquarePending,
   hasCancelSlot,
   isCancelButtonHidden,
+  isSameTabSquareCallback,
   isSandboxSquareClientId,
+  isSquareCompletionStorageEvent,
+  isSquarePendingExpired,
   isTransactionProcessed,
   loadSquareClientId,
+  loadSquareLaunchMark,
   loadSquarePending,
+  markSquareLaunch,
   markTransactionProcessed,
   parseSquareCallback,
   saveSquareClientId,
   saveSquarePending,
+  squareAuthRestoreKey,
   stripSquareCallbackParams,
 } from './square';
 import { aggregate, ledgerToJournalCsv } from './ledger';
@@ -252,5 +261,79 @@ describe('履歴の取消ボタン表示', () => {
     expect(isCancelButtonHidden({ paymentMethod: 'cash' }, true)).toBe(true);
     expect(hasCancelSlot({ type: 'cancel' }, false)).toBe(false);
     expect(hasCancelSlot({ type: 'sale' }, true)).toBe(false);
+  });
+});
+
+describe('コールバック復帰時の認証自動復元', () => {
+  const now = 1_700_000_000_000;
+  const base = { mode: 'yakiri' as const, user: 'ミチザワ', createdAt: now - 60_000 };
+  it('期限内の保留会計ならモード＋ユーザーの認証キーを返す', () => {
+    expect(squareAuthRestoreKey(base, now)).toBe('yakiri:ミチザワ');
+    expect(squareAuthRestoreKey(
+      { ...base, mode: 'yakiri-kansai' as const }, now,
+    )).toBe('yakiri-kansai:ミチザワ');
+  });
+  it('ゲストはパスワード不要なので復元しない', () => {
+    expect(squareAuthRestoreKey({ ...base, user: 'ゲスト' }, now)).toBeNull();
+  });
+  it('期限切れ（60分超）・createdAt不正は復元しない', () => {
+    expect(squareAuthRestoreKey(
+      { ...base, createdAt: now - SQUARE_PENDING_TTL_MS - 1 }, now,
+    )).toBeNull();
+    expect(squareAuthRestoreKey(
+      { ...base, createdAt: now - SQUARE_PENDING_TTL_MS }, now,
+    )).toBe('yakiri:ミチザワ');
+    expect(squareAuthRestoreKey({ ...base, createdAt: NaN }, now)).toBeNull();
+    expect(isSquarePendingExpired({ createdAt: now }, now)).toBe(false);
+    expect(isSquarePendingExpired({ createdAt: now - SQUARE_PENDING_TTL_MS - 1 }, now)).toBe(true);
+  });
+});
+
+describe('同一タブ判定（sessionStorageの印）', () => {
+  it('印を付けて読み戻し・消去できる', () => {
+    const st = memoryStorage();
+    expect(loadSquareLaunchMark(st)).toBeNull();
+    markSquareLaunch('pending-1', st);
+    expect(loadSquareLaunchMark(st)).toBe('pending-1');
+    clearSquareLaunchMark(st);
+    expect(loadSquareLaunchMark(st)).toBeNull();
+  });
+  it('印が保留会計IDと一致すれば同一タブ、無ければ別タブ', () => {
+    expect(isSameTabSquareCallback('pending-1', 'pending-1')).toBe(true);
+    expect(isSameTabSquareCallback('pending-1', null)).toBe(false);
+    expect(isSameTabSquareCallback('pending-1', 'pending-2')).toBe(false);
+  });
+});
+
+describe('別タブ完了検知（storageイベント）', () => {
+  const oldValue = JSON.stringify({ ...pending, id: 'pending-1' });
+  it('自タブが遷移させた保留会計が消えたら完了', () => {
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue, newValue: null }, 'pending-1',
+    )).toBe(true);
+  });
+  it('エラー復帰（保留会計が残る）では完了にならない', () => {
+    // エラー時は保留会計を消さないためイベント自体が出ないが、
+    // 差し替え（再試行で新しい保留会計）も完了ではない
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue, newValue: oldValue }, 'pending-1',
+    )).toBe(false);
+  });
+  it('別会計の消去・無関係キー・遷移させていないタブでは完了にならない', () => {
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue, newValue: null }, 'pending-2',
+    )).toBe(false);
+    expect(isSquareCompletionStorageEvent(
+      { key: 'other-key', oldValue, newValue: null }, 'pending-1',
+    )).toBe(false);
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue, newValue: null }, null,
+    )).toBe(false);
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue: '壊れたJSON', newValue: null }, 'pending-1',
+    )).toBe(false);
+    expect(isSquareCompletionStorageEvent(
+      { key: SQUARE_PENDING_KEY, oldValue: null, newValue: null }, 'pending-1',
+    )).toBe(false);
   });
 });

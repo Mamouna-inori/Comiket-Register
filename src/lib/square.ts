@@ -1,4 +1,5 @@
 import { LedgerEntry, ModeId, SaleLine, normalizeArray } from './types';
+import { authKey, requiresPassword } from './auth';
 
 /**
  * Square Point of Sale API（モバイルWeb方式）連携。矢切モードのみ。
@@ -42,6 +43,13 @@ export const SQUARE_CLIENT_ID_KEY = 'comiket-register-square-client-id-v1';
 export const SQUARE_PENDING_KEY = 'comiket-register-square-pending-v1';
 /** 記録済みSquare取引ID（重複記録防止） */
 export const SQUARE_PROCESSED_KEY = 'comiket-register-square-processed-v1';
+/**
+ * 遷移元タブの印（sessionStorage、タブ単位）。遷移前に保留会計IDを入れておき、
+ * コールバック時に一致すれば同一タブ、無ければ別タブで開かれたとみなす。
+ */
+export const SQUARE_LAUNCH_MARK_KEY = 'comiket-register-square-launch-mark-v1';
+/** 認証自動復元を許す保留会計の有効期限（遷移から60分） */
+export const SQUARE_PENDING_TTL_MS = 60 * 60 * 1000;
 
 export interface SquarePending {
   /** 保留会計ID（state / REQUEST_METADATA で照合する） */
@@ -163,6 +171,100 @@ export function clearSquarePending(storage: StorageLike | null = defaultStorage(
   try {
     storage?.removeItem(SQUARE_PENDING_KEY);
   } catch { /* ignore */ }
+}
+
+function defaultSessionStorage(): StorageLike | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Squareアプリへ遷移する直前に、自タブへ保留会計IDの印を付ける */
+export function markSquareLaunch(
+  pendingId: string,
+  storage: StorageLike | null = defaultSessionStorage(),
+): void {
+  try {
+    storage?.setItem(SQUARE_LAUNCH_MARK_KEY, pendingId);
+  } catch { /* ignore */ }
+}
+
+export function loadSquareLaunchMark(
+  storage: StorageLike | null = defaultSessionStorage(),
+): string | null {
+  try {
+    return storage?.getItem(SQUARE_LAUNCH_MARK_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSquareLaunchMark(
+  storage: StorageLike | null = defaultSessionStorage(),
+): void {
+  try {
+    storage?.removeItem(SQUARE_LAUNCH_MARK_KEY);
+  } catch { /* ignore */ }
+}
+
+/**
+ * コールバックが遷移元と同一タブで開かれたか。
+ * 別タブ（Squareアプリが新規タブでコールバックURLを開いた場合）は
+ * sessionStorageの印が無いので false になる。
+ */
+export function isSameTabSquareCallback(
+  pendingId: string,
+  mark: string | null,
+): boolean {
+  return mark !== null && mark === pendingId;
+}
+
+/** 保留会計が期限切れか（createdAt不正も期限切れ扱い） */
+export function isSquarePendingExpired(
+  pending: Pick<SquarePending, 'createdAt'>,
+  now: number = Date.now(),
+): boolean {
+  return !Number.isFinite(pending.createdAt) ||
+    now - pending.createdAt > SQUARE_PENDING_TTL_MS;
+}
+
+/**
+ * コールバック復帰時に復元する認証済みキー（モード＋ユーザー）。
+ * 別タブで開かれると認証（メモリのみ）が無く毎回パスワード再入力になるため、
+ * 有効期限内の保留会計がある場合だけ、そのモード・ユーザーで認証済みに戻す。
+ * ゲスト（パスワード不要）・期限切れは null。通常リロードでは呼ばない。
+ */
+export function squareAuthRestoreKey(
+  pending: Pick<SquarePending, 'mode' | 'user' | 'createdAt'>,
+  now: number = Date.now(),
+): string | null {
+  if (!requiresPassword(pending.user)) return null;
+  if (isSquarePendingExpired(pending, now)) return null;
+  return authKey(pending.mode, pending.user);
+}
+
+/**
+ * storageイベントが「別タブでSquare会計の記録が完了した」合図か。
+ * 成功コールバックは記録・取引処理済みマークの後に保留会計を消すので、
+ * 自タブが遷移させた保留会計（launchedId）が消えたことを完了とみなす。
+ * エラー復帰では保留会計を消さないため、この合図は出ない
+ * （元タブはカート維持・Square画面のまま再試行できる）。
+ * 別の保留会計への差し替え（再試行）も完了ではない。
+ */
+export function isSquareCompletionStorageEvent(
+  event: { key: string | null; oldValue: string | null; newValue: string | null },
+  launchedId: string | null,
+): boolean {
+  if (!launchedId || event.key !== SQUARE_PENDING_KEY) return false;
+  if (event.newValue !== null) return false;
+  try {
+    const old = event.oldValue ? JSON.parse(event.oldValue) as { id?: unknown } : null;
+    return old?.id === launchedId;
+  } catch {
+    return false;
+  }
 }
 
 /** 記録済み取引ID一覧（直近100件だけ保持） */
