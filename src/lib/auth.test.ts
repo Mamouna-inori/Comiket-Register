@@ -8,6 +8,11 @@ describe('モード別パスワード', () => {
     expect(verifyModePassword('yakiri-kansai', '9101')).toBe(true);
   });
 
+  it('発車標少女は5651', () => {
+    expect(verifyModePassword('hasshahyo', '5651')).toBe(true);
+    expect(verifyModePassword('hasshahyo', '9101')).toBe(false);
+  });
+
   it('他モードのパスワード・誤入力・桁数違いは弾く', () => {
     expect(verifyModePassword('maku', '9101')).toBe(false);
     expect(verifyModePassword('yakiri', '3276')).toBe(false);

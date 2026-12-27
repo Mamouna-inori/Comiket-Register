@@ -376,10 +376,14 @@ function FullScreen(props: {
   return (
     <Box
       ref={rootRef}
+      data-fullscreen={props.code}
       sx={{ height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
       onClickCapture={(e: React.MouseEvent) => {
         const btn = (e.target as HTMLElement).closest('button');
         if (!btn) return;
+        // 入れ子の全画面（会計確認内の値引き選択・入力等）のボタンは
+        // 内側の画面が処理する。外側が「戻る」を横取りして閉じない
+        if (btn.closest('[data-fullscreen]') !== rootRef.current) return;
         // 全画面選択（Select置換）内のボタンは選択画面自身が処理する
         if (btn.closest('.tselect-screen')) return;
         const label = (btn.textContent ?? '').trim();
@@ -868,6 +872,7 @@ const MODE_SHORT: Record<ModeId, string> = {
   maku: 'まく',
   yakiri: '統括部',
   'yakiri-kansai': '関西支部',
+  hasshahyo: '発車標少女',
 };
 
 function UserNameScreen(props: {
@@ -1401,7 +1406,9 @@ function CartConfirmScreen(props: {
         </Button>
       </ScreenActions>
       {props.qtyScreen}
-      {props.discountScreen}
+      {props.discountScreen && (
+        <div className="tdiscount-overlay">{props.discountScreen}</div>
+      )}
     </FullScreen>
   );
 }
@@ -4121,6 +4128,7 @@ export default function App() {
     maku: getUsers('maku'),
     yakiri: getUsers('yakiri'),
     'yakiri-kansai': getUsers('yakiri-kansai'),
+    hasshahyo: getUsers('hasshahyo'),
   };
   const usersState = mode ? usersByMode[mode] : { users: [], loaded: false };
   const savedUserNames = usersState.users.map((u) => u.name);
@@ -4171,7 +4179,11 @@ export default function App() {
   // 編集・追加・アーカイブ等の変更操作すべてゲスト制限と同等に扱う）
   const canEditUsers = isAuthedForMode(authedKey, mode);
   const userEditHidden = isGuest || !canEditUsers;
-  const userAddHidden = userEditHidden;
+  // 初期ユーザー無しモード（発車標少女）のブートストラップ: ユーザーが
+  // 1人もいない間だけ未認証でもユーザー追加を許可する（追加したユーザーで
+  // ログインする際は通常通りモードパスワードが必要）
+  const canBootstrapUser = usersState.loaded && usersState.users.length === 0;
+  const userAddHidden = userEditHidden && !canBootstrapUser;
   // 親機として連携する際、自分のゲスト状態を子機へ伝える
   useEffect(() => { setHostGuest(isGuest); }, [isGuest]);
   const selectableNames = (names: string[]) =>
@@ -4501,14 +4513,16 @@ export default function App() {
     setReserveOpen(false); setWithdrawOpen(false); setAdjustOpen(false);
     setTransferOpen(false); setSettlementPay(null); setItemScreen(null);
     setEventScreenOpen(false); setCancelTarget(null);
-    setUserManageOpen(false); setUserNameScreen(null);
-  }, [isGuest, tab]);
+    setUserManageOpen(false);
+    if (!canBootstrapUser) setUserNameScreen(null);
+  }, [isGuest, tab, canBootstrapUser]);
   // 現在モード未認証ではユーザー管理・編集画面自体を開かせない
   // （状態残留・モード切替で認証が外れた場合も閉じる）
   useEffect(() => {
     if (canEditUsers) return;
-    setUserManageOpen(false); setUserNameScreen(null);
-  }, [canEditUsers]);
+    setUserManageOpen(false);
+    if (!canBootstrapUser) setUserNameScreen(null);
+  }, [canEditUsers, canBootstrapUser]);
 
   // ---------- セットアップ画面 ----------
   const renderSetup = () => (
@@ -5879,7 +5893,7 @@ export default function App() {
       </ScreenActions>
     </FullScreen>
   )}
-  {userNameScreen && mode && canEditUsers && (
+  {userNameScreen && mode && (canEditUsers || canBootstrapUser) && (
     <UserNameScreen
       title="ユーザー編集"
       initialName={userNameScreen.target?.name ?? ''}
@@ -5892,6 +5906,7 @@ export default function App() {
                 maku: usersByMode.maku.users,
                 yakiri: usersByMode.yakiri.users,
                 'yakiri-kansai': usersByMode['yakiri-kansai'].users,
+                hasshahyo: usersByMode.hasshahyo.users,
               },
               mode,
               userNameScreen.target,
@@ -5919,6 +5934,7 @@ export default function App() {
         maku: usersByMode.maku.users,
         yakiri: usersByMode.yakiri.users,
         'yakiri-kansai': usersByMode['yakiri-kansai'].users,
+        hasshahyo: usersByMode.hasshahyo.users,
       }}
       existingNames={allSavedNames}
       archivedUsers={archivedUsers}

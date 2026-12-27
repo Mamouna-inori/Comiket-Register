@@ -6,7 +6,7 @@ export const GUEST_NAME = 'ゲスト';
 /** 金種 -> 枚数。キーは文字列化した金種（Firebase のキー制約に合わせる） */
 export type Counts = Record<string, number>;
 
-export type ModeId = 'maku' | 'yakiri' | 'yakiri-kansai';
+export type ModeId = 'maku' | 'yakiri' | 'yakiri-kansai' | 'hasshahyo';
 
 export const MODES: Record<ModeId, { label: string; users: string[] }> = {
   maku: { label: 'まくｩｻｧゴハまもLaboのLED奇想録所', users: ['まもうな', 'Azusa', '方向幕量産者', 'TS583'] },
@@ -14,6 +14,9 @@ export const MODES: Record<ModeId, { label: string; users: string[] }> = {
   yakiri: { label: '矢切ディスカッション統括部', users: ['ミチザワ', 'P', 'ひかみな', 'レイラー', 'まもうな', 'Azusa', '方向幕量産者'] },
   // 関西支部はミチザワのみ初期登録。他の支部ユーザーはユーザー追加で足す
   'yakiri-kansai': { label: '矢切ディスカッション関西支部', users: ['ミチザワ'] },
+  // 発車標少女（2026-12-27追加）: 初期ユーザー無し。後からアプリ内で追加する
+  // （ゲストは使える）。頒布物・値引き登録はイベントごと、Squareは使わない
+  hasshahyo: { label: '発車標少女', users: [] },
 };
 
 /**
@@ -33,7 +36,7 @@ export function usesSquare(mode: ModeId): boolean {
   return YAKIRI_MODES.includes(mode);
 }
 
-export const ALL_MODES: ModeId[] = ['maku', 'yakiri', 'yakiri-kansai'];
+export const ALL_MODES: ModeId[] = ['maku', 'yakiri', 'yakiri-kansai', 'hasshahyo'];
 
 /**
  * 改名の参照伝播が及ぶモード群。共有ユーザー・委託頒布・モード間受け渡しにより

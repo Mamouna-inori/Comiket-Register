@@ -3,7 +3,7 @@ import { GUEST_NAME, ModeId } from './types';
 /**
  * モード別ログインパスワード（コミケ版のみ、2026-12-13 Ogawa指示）。
  * ゲスト以外のユーザーでログインする際に、ソフトウェアテンキーで入力する。
- * 矢切は統括部・関西支部で共通。
+ * 矢切は統括部・関西支部で共通。発車標少女は5651（2026-12-27）。
  *
  * 注意: 公開リポジトリのコードに含まれるため秘匿性は限定的。
  * あくまで「うっかり他人のユーザーで操作しない」ための簡易ゲートであり、
@@ -13,6 +13,7 @@ export const MODE_PASSWORDS: Record<ModeId, string> = {
   maku: '3276',
   yakiri: '9101',
   'yakiri-kansai': '9101',
+  hasshahyo: '5651',
 };
 
 export const PASSWORD_LENGTH = 4;

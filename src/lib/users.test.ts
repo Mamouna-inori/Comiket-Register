@@ -243,7 +243,7 @@ describe('矢切ディスカッション関西支部（共有ユーザー・共�
   });
 
   it('改名伝播は全モードに及び、共有カタログは矢切ペアだけが使う', () => {
-    expect(ALL_MODES).toEqual(['maku', 'yakiri', 'yakiri-kansai']);
+    expect(ALL_MODES).toEqual(['maku', 'yakiri', 'yakiri-kansai', 'hasshahyo']);
     expect(siblingModes('maku')).toEqual(ALL_MODES);
     expect(siblingModes('yakiri')).toEqual(ALL_MODES);
     expect(usesSharedCatalog('yakiri')).toBe(true);
@@ -628,7 +628,7 @@ describe('membershipModesOf / 所属編集', () => {
       u.name === 'まもうな' ? { ...u, excluded: true } : u,
     );
     const byMode = {
-      maku, yakiri, 'yakiri-kansai': seedUsers('yakiri-kansai'),
+      maku, yakiri, 'yakiri-kansai': seedUsers('yakiri-kansai'), hasshahyo: [],
     };
     expect(membershipModesOf(byMode, 'maku', maku[0])).toEqual(['maku']);
   });

@@ -276,10 +276,10 @@ describe('メッセージ分割', () => {
 });
 
 describe('親機スナップショットと操作適用', () => {
-  it('スナップショットはローカル版LocalDb互換形式（固定3モード入り）', () => {
+  it('スナップショットはローカル版LocalDb互換形式（固定4モード入り）', () => {
     const snap = getDbSnapshot();
     expect(snap.version).toBe(2);
-    expect(snap.modes.map((m) => m.id)).toEqual(['maku', 'yakiri', 'yakiri-kansai']);
+    expect(snap.modes.map((m) => m.id)).toEqual(['maku', 'yakiri', 'yakiri-kansai', 'hasshahyo']);
     expect(snap.modes[0].label).toContain('まく');
     // 未読込でも初期ユーザーが補われ、子機の初期選択が使える
     expect(Object.values(snap.users.maku).map((u) => u.name)).toContain('まもうな');

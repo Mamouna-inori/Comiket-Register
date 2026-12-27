@@ -127,6 +127,25 @@ function seedDemo(): DemoData {
     createdAt: now,
     createdBy: 'ミチザワ',
   };
+  const evHasshahyo: EventInfo = {
+    id: 'demo-hasshahyo-1',
+    name: 'C109（デモ）',
+    date: '2026-12-31',
+    createdAt: now,
+    createdBy: 'ゲスト',
+  };
+  const hasshahyoItems: Record<string, Item> = {
+    'demo-hasshahyo-item-1': {
+      id: 'demo-hasshahyo-item-1', name: '発車標少女新刊（デモ）', price: 1000,
+      stock: 30, recipient: 'ゲスト', updatedAt: now, updatedBy: 'ゲスト',
+    },
+    'demo-hasshahyo-discount-1': {
+      id: 'demo-hasshahyo-discount-1', name: 'エナドリ払い', price: 0, stock: null,
+      recipient: 'ゲスト', kind: 'discount',
+      discountItemIds: ['demo-hasshahyo-item-1'],
+      updatedAt: now, updatedBy: 'ゲスト',
+    },
+  };
   const items: Record<string, Item> = {
     'demo-item-1': {
       id: 'demo-item-1', name: '新刊「方向幕データベース」', price: 1000, stock: 55,
@@ -218,18 +237,21 @@ function seedDemo(): DemoData {
       maku: seedRecord('maku'),
       yakiri: seedRecord('yakiri'),
       'yakiri-kansai': seedRecord('yakiri-kansai'),
+      hasshahyo: {},
     },
     events: {
       maku: { [evMaku.id]: evMaku },
       yakiri: { [evYakiri.id]: evYakiri },
       'yakiri-kansai': { [evKansai.id]: evKansai },
+      hasshahyo: { [evHasshahyo.id]: evHasshahyo },
     },
-    items: { [evMaku.id]: items, [evYakiri.id]: {}, [evKansai.id]: {} },
+    items: { [evMaku.id]: items, [evYakiri.id]: {}, [evKansai.id]: {}, [evHasshahyo.id]: hasshahyoItems },
     sharedItems: seedSharedItems(now),
     ledger: {
       [evMaku.id]: ledger,
       [evYakiri.id]: yakiriLedger,
       [evKansai.id]: kansaiLedger,
+      [evHasshahyo.id]: {},
     },
   };
 }
