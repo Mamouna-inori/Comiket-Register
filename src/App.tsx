@@ -38,6 +38,7 @@ import { makeChange, makePartialChange, settleAllocation } from './lib/money';
 import {
   Aggregate, aggregate, buildSaleLine, ledgerToJournalCsv, maxCartQty,
   orderUsersSelfFirst, remainingStock, isLowCash, settlementProgress, userItemSales,
+  entryDiscount, saleSubtotal,
 } from './lib/ledger';
 import {
   archiveUser,
@@ -1123,7 +1124,12 @@ function entryDetail(e: LedgerEntry): string {
         ? `${l.name}×${l.qty}（${l.components.map((c) => `${c.name}×${c.qty}`).join('・')}）`
         : `${l.name}×${l.qty}`,
     ).join('、');
-    return method ? `${method}・${items}` : items;
+    const discount = entryDiscount(e);
+    const subtotal = saleSubtotal(e.items ?? []);
+    const discountNote = discount > 0
+      ? `小計${yen(subtotal)}・値引き${yen(discount)}${discount > subtotal ? '（小計超過・釣銭なし）' : ''}・合計${yen(e.total ?? Math.max(0, subtotal - discount))}`
+      : '';
+    return [method, items, discountNote].filter(Boolean).join('・');
   }
   if (e.type === 'cancel') return e.note ?? 'エントリを取り消し';
   if (e.type === 'transfer-out' || e.type === 'transfer-in') {
@@ -1252,8 +1258,12 @@ function QuantityScreen(props: {
  */
 function CartConfirmScreen(props: {
   lines: SaleLine[];
+  /** 小計（値引き前） */
   total: number;
+  /** 入力済み値引き額（小計超過もあり得る） */
+  discount: number;
   count: number;
+  onDiscount: () => void;
   onClose: () => void;
   onNext: () => void;
   onClear: () => void;
@@ -1261,8 +1271,11 @@ function CartConfirmScreen(props: {
   onRemove: (itemId: string) => void;
   /** 数量設定画面（開いている間だけ渡す。Select置換と同方式の重ね表示） */
   qtyScreen?: React.ReactNode;
+  /** 値引き入力画面（開いている間だけ渡す） */
+  discountScreen?: React.ReactNode;
 }) {
   const pager = usePager(props.lines.length, 52, { reservedHeight: 50 });
+  const payable = Math.max(0, props.total - props.discount);
   const press = usePressTransition();
   return (
     <FullScreen code="C01AA" title="会計確認" trackDirty={false} onClose={props.onClose}>
@@ -1323,10 +1336,26 @@ function CartConfirmScreen(props: {
                   </tr>
                 ))}
                 <tr className="ttotal">
-                  <td>合計（{props.count}点）</td>
+                  <td>小計（{props.count}点）</td>
                   <td />
                   <td />
                   <td className="num">{yen(props.total)}</td>
+                  <td />
+                </tr>
+                {props.discount > 0 && (
+                  <tr>
+                    <td>値引き</td>
+                    <td />
+                    <td />
+                    <td className="num">-{yen(props.discount)}</td>
+                    <td />
+                  </tr>
+                )}
+                <tr className="ttotal">
+                  <td>合計</td>
+                  <td />
+                  <td />
+                  <td className="num">{yen(payable)}</td>
                   <td />
                 </tr>
               </tbody>
@@ -1340,6 +1369,12 @@ function CartConfirmScreen(props: {
         <Button onClick={props.onClose}>戻る</Button>
         <PageNav pager={pager} />
         <Box sx={{ flex: 1 }} />
+        <Button
+          disabled={props.lines.length === 0}
+          onClick={props.onDiscount}
+        >
+          {props.discount > 0 ? `値引き ${yen(props.discount)}` : '値引き'}
+        </Button>
         <Button
           color="error"
           disabled={props.lines.length === 0}
@@ -1357,6 +1392,106 @@ function CartConfirmScreen(props: {
         </Button>
       </ScreenActions>
       {props.qtyScreen}
+      {props.discountScreen}
+    </FullScreen>
+  );
+}
+
+/**
+ * 値引き入力画面（C01AE）。会計確認から開き、任意額の値引きを入力する。
+ * ゆかいな支払い方法（エナドリ払い・BOOTH払い等の換算額）に対応するため
+ * 小計を超える入力も確定でき、支払金額は0円で止まる（釣銭は出ない）。
+ * テンキーは電話式3列×4行（1-9／訂正・0・確定、Ogawa指定配置）。
+ * 訂正は入力クリア。戻るは未確定入力の破棄確認（FullScreen標準）を通る。
+ */
+function DiscountScreen(props: {
+  subtotal: number;
+  initial: number;
+  onClose: () => void;
+  onSet: (discount: number) => void;
+}) {
+  const [value, setValue] = useState(props.initial);
+  const payable = Math.max(0, props.subtotal - value);
+  const over = value > props.subtotal;
+  const append = (d: string) => {
+    setValue((v) => {
+      const next = Number(`${v || ''}${d}`);
+      return next <= 99999999 ? next : v;
+    });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) append(e.key);
+      else if (e.key === 'Backspace') setValue((v) => Math.trunc(v / 10));
+      else if (e.key === 'Enter') props.onSet(value);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const keys: { text: string; aria: string; act: () => void; cls?: string }[] = [
+    ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => ({
+      text: d, aria: d, act: () => append(d),
+    })),
+    { text: '訂正', aria: '訂正（入力クリア）', act: () => setValue(0), cls: 'tdkey-fn' },
+    { text: '0', aria: '0', act: () => append('0') },
+    {
+      text: '確定', aria: '確定',
+      act: () => props.onSet(value),
+      cls: 'tdkey-fn tbtn-set-blink',
+    },
+  ];
+  return (
+    <FullScreen code="C01AE" title="値引き入力" onClose={props.onClose}>
+      <ScreenBody>
+        <div className="tdiscount-layout">
+          <div className="ttable-wrap">
+            <table className="ttable tdiscount-table">
+              <tbody>
+                <tr>
+                  <th>小計</th>
+                  <td className="num">{yen(props.subtotal)}</td>
+                </tr>
+                <tr>
+                  <th>値引き</th>
+                  <td className="num tdiscount-value" aria-label={`値引き ${yen(value)}`}>
+                    {value > 0 ? `-${yen(value)}` : yen(0)}
+                  </td>
+                </tr>
+                <tr className="ttotal">
+                  <th>合計</th>
+                  <td className="num">{yen(payable)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="tdiscount-keys" role="group" aria-label="値引き額テンキー">
+            {keys.map((k) => (
+              <button
+                key={k.text}
+                type="button"
+                className={['tbtn', 'tkey', 'tdkey', k.cls ?? ''].join(' ')}
+                aria-label={k.aria}
+                onClick={k.act}
+              >
+                {k.text}
+              </button>
+            ))}
+          </div>
+        </div>
+      </ScreenBody>
+      <div className="tmsg-slot">
+        {over ? (
+          <Alert severity="error">
+            値引きが小計を超えています。合計は0円で、釣銭は出ません
+          </Alert>
+        ) : (
+          <ScreenNote>値引き額を入力して「確定」を押してください。「訂正」で入力を消します。</ScreenNote>
+        )}
+      </div>
+      <ScreenActions>
+        <Button onClick={props.onClose}>戻る</Button>
+      </ScreenActions>
     </FullScreen>
   );
 }
@@ -1368,7 +1503,10 @@ function CartConfirmScreen(props: {
  */
 function PaymentMethodScreen(props: {
   lines: SaleLine[];
+  /** 値引き後の支払金額 */
   total: number;
+  subtotal: number;
+  discount: number;
   count: number;
   onClose: () => void;
   onSelect: (method: 'cash' | 'square') => void;
@@ -1403,7 +1541,21 @@ function PaymentMethodScreen(props: {
                 </tr>
               ))}
               <tr className="ttotal">
-                <td>合計（{props.count}点）</td>
+                <td>小計（{props.count}点）</td>
+                <td />
+                <td />
+                <td className="num">{yen(props.subtotal)}</td>
+              </tr>
+              {props.discount > 0 && (
+                <tr>
+                  <td>値引き</td>
+                  <td />
+                  <td />
+                  <td className="num">-{yen(props.discount)}</td>
+                </tr>
+              )}
+              <tr className="ttotal">
+                <td>合計</td>
                 <td />
                 <td />
                 <td className="num">{yen(props.total)}</td>
@@ -1626,7 +1778,10 @@ function SquareDoneScreen(props: {
 
 function CheckoutScreen(props: {
   lines: SaleLine[];
+  /** 値引き後の支払金額 */
   total: number;
+  /** 入力された値引き額（換算額） */
+  discount: number;
   drawer: Counts;
   actor: string;
   onClose: () => void;
@@ -1677,6 +1832,7 @@ function CheckoutScreen(props: {
       actor: props.actor,
       items: props.lines,
       total: props.total,
+      ...(props.discount > 0 ? { discount: props.discount } : {}),
       received: normalizeCounts(received),
       change: normalizeCounts(actualChange),
       paymentMethod: 'cash',
@@ -3454,6 +3610,9 @@ export default function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   // 会計確認画面（レジ「次へ」→確認→金種入力→お釣り）
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // 値引き（会計確認で入力。換算額のため小計超過もあり得る）
+  const [discount, setDiscount] = useState(0);
+  const [discountOpen, setDiscountOpen] = useState(false);
   // 会計方式選択（C01AC）・Square決済（C01AD）。矢切モードのみ
   const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
   const [squareOpen, setSquareOpen] = useState(false);
@@ -3561,6 +3720,7 @@ export default function App() {
       clearSquarePending();
       setSelection({ mode: pending.mode, user: pending.user, eventId: pending.eventId });
       setCart({});
+        setDiscount(0);
       setTab('register');
       setSquareDone({
         total: pending.total,
@@ -3594,6 +3754,7 @@ export default function App() {
       squareLaunchedRef.current = null;
       clearSquareLaunchMark();
       setCart({});
+        setDiscount(0);
       setSquareOpen(false);
       setPaymentMethodOpen(false);
       setConfirmOpen(false);
@@ -3869,6 +4030,8 @@ export default function App() {
     .filter((l): l is SaleLine => l !== null);
   const cartTotal = cartLines.reduce((s, l) => s + l.price * l.qty, 0);
   const cartCount = cartLines.reduce((s, l) => s + l.qty, 0);
+  // 値引き後の支払金額（換算額が小計を超えても0円で止まる。釣銭は出ない）
+  const payableTotal = Math.max(0, cartTotal - discount);
 
   const setCartQty = (itemId: string, qty: number) => {
     const next = { ...cart };
@@ -4225,10 +4388,12 @@ export default function App() {
         setAuthedKey(null);
         setSelection({ mode: pendingMode, user: null, eventId: null });
         setCart({});
+        setDiscount(0);
       }
       setSetupStep('event');
     } else if (effectiveStep === 'event' && mode && pendingEvent) {
       if (pendingEvent !== eventId) setCart({});
+        setDiscount(0);
       setSelection({ mode, user: selection.user, eventId: pendingEvent });
       if (setupEventOnly && selection.user) {
         setSetupStep(null);
@@ -4519,7 +4684,7 @@ export default function App() {
                 label: 'デモ初期化',
                 danger: true,
                 guestHidden: true,
-                onClick: () => { resetDemo(); setCart({}); setNotice('デモデータを初期化しました'); },
+                onClick: () => { resetDemo(); setCart({}); setDiscount(0); setNotice('デモデータを初期化しました'); },
               }] : []),
             ] as { label: string; danger?: boolean; guestHidden?: boolean; onClick: () => void }[]).map((item) => (
               <Grid key={item.label} size={{ xs: 6, md: 4 }}>
@@ -4589,10 +4754,10 @@ export default function App() {
                 <Box sx={{ flex: 1 }} />
                 <div
                   className="tregister-total"
-                  aria-label={`合計 ${yen(cartTotal)} ${cartCount}点`}
+                  aria-label={`合計 ${yen(payableTotal)} ${cartCount}点${discount > 0 ? `（小計${yen(cartTotal)}・値引き${yen(discount)}）` : ''}`}
                 >
                   <span>合計</span>
-                  <span className="tregister-total-amount">{yen(cartTotal)}</span>
+                  <span className="tregister-total-amount">{yen(payableTotal)}</span>
                   <span>（{cartCount}点）</span>
                 </div>
                 <Button
@@ -5115,7 +5280,20 @@ export default function App() {
     <CartConfirmScreen
       lines={cartLines}
       total={cartTotal}
+      discount={discount}
       count={cartCount}
+      onDiscount={() => setDiscountOpen(true)}
+      discountScreen={discountOpen ? (
+        <DiscountScreen
+          subtotal={cartTotal}
+          initial={discount}
+          onClose={() => setDiscountOpen(false)}
+          onSet={(d) => {
+            setDiscount(d);
+            setDiscountOpen(false);
+          }}
+        />
+      ) : undefined}
       onClose={() => setConfirmOpen(false)}
       onNext={() => {
         setConfirmOpen(false);
@@ -5125,6 +5303,7 @@ export default function App() {
       }}
       onClear={() => {
         setCart({});
+        setDiscount(0);
         setConfirmOpen(false);
       }}
       onEditQty={(itemId) => {
@@ -5138,7 +5317,9 @@ export default function App() {
   {paymentMethodOpen && user && eventId && mode && usesSquare(mode) && (
     <PaymentMethodScreen
       lines={cartLines}
-      total={cartTotal}
+      total={payableTotal}
+      subtotal={cartTotal}
+      discount={discount}
       count={cartCount}
       onClose={() => {
         setPaymentMethodOpen(false);
@@ -5156,7 +5337,7 @@ export default function App() {
   )}
   {squareOpen && user && eventId && mode && usesSquare(mode) && (
     <SquareScreen
-      total={cartTotal}
+      total={payableTotal}
       count={cartCount}
       error={squareError}
       onClose={() => {
@@ -5170,14 +5351,15 @@ export default function App() {
         const existing = loadSquarePending();
         const reuseId = existing && existing.mode === mode &&
           existing.eventId === eventId && existing.user === user &&
-          existing.total === cartTotal ? existing.id : newId();
+          existing.total === payableTotal ? existing.id : newId();
         const pending: SquarePending = {
           id: reuseId,
           mode,
           eventId,
           user,
           lines: cartLines,
-          total: cartTotal,
+          total: payableTotal,
+          ...(discount > 0 ? { discount } : {}),
           createdAt: Date.now(),
           ...(isDemo ? { demo: true } : {}),
         };
@@ -5190,7 +5372,7 @@ export default function App() {
           {
             clientId,
             callbackUrl: SQUARE_CALLBACK_URL,
-            total: cartTotal,
+            total: payableTotal,
             state: pending.id,
             notes,
           },
@@ -5204,7 +5386,8 @@ export default function App() {
           eventId,
           user,
           lines: cartLines,
-          total: cartTotal,
+          total: payableTotal,
+          ...(discount > 0 ? { discount } : {}),
           createdAt: Date.now(),
           ...(isDemo ? { demo: true } : {}),
         };
@@ -5213,10 +5396,11 @@ export default function App() {
         clearSquareLaunchMark();
         squareLaunchedRef.current = null;
         setCart({});
+        setDiscount(0);
         setSquareOpen(false);
-        setSquareDone({ total: cartTotal, manual: true });
+        setSquareDone({ total: payableTotal, manual: true });
         if (soundOn) confirmBeep();
-        setNotice(`Square決済を記録しました（${yen(cartTotal)}）`);
+        setNotice(`Square決済を記録しました（${yen(payableTotal)}）`);
       }}
     />
   )}
@@ -5235,7 +5419,8 @@ export default function App() {
   {checkoutOpen && user && eventId && (
     <CheckoutScreen
       lines={cartLines}
-      total={cartTotal}
+      total={payableTotal}
+      discount={discount}
       drawer={agg.drawer}
       actor={user}
       onClose={() => {
@@ -5248,6 +5433,7 @@ export default function App() {
         writeEntry(eventId, sale);
         if (adjust) writeEntry(eventId, adjust);
         setCart({});
+        setDiscount(0);
         setCheckoutOpen(false);
         setChangeResult(result);
         if (soundOn) confirmBeep();

@@ -59,7 +59,10 @@ export interface SquarePending {
   /** 操作ユーザー（ゲスト可） */
   user: string;
   lines: SaleLine[];
+  /** 値引き後の支払金額 */
   total: number;
+  /** 入力された値引き額（換算額。小計超過もあり得る） */
+  discount?: number;
   createdAt: number;
   demo?: boolean;
 }
@@ -313,6 +316,7 @@ export function buildSquareSaleEntry(
     actor: pending.user,
     items: pending.lines,
     total: pending.total,
+    ...(pending.discount && pending.discount > 0 ? { discount: pending.discount } : {}),
     received: {},
     change: {},
     paymentMethod: 'square',

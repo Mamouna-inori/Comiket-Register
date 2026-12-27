@@ -256,7 +256,10 @@ export interface LedgerEntry {
   counts?: Counts;
   // sale
   items?: SaleLine[];
+  /** 値引き後の支払金額（max(0, 小計 - discount)。換算額が小計を超えても釣銭は出ない） */
   total?: number;
+  /** 入力された値引き額（換算額。小計超過もあり得る。未設定の既存データは0扱い） */
+  discount?: number;
   received?: Counts;
   change?: Counts;
   /**

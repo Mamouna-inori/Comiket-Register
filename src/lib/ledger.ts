@@ -59,6 +59,62 @@ export interface Aggregate {
   effective: LedgerEntry[];
 }
 
+
+// ---------- 値引き ----------
+
+/** 明細小計（値引き前） */
+export function saleSubtotal(lines: SaleLine[]): number {
+  return lines.reduce((s, l) => s + Math.max(0, l.price) * Math.max(0, l.qty), 0);
+}
+
+/**
+ * 台帳saleに入力された値引き額（換算額。旧データは0）。
+ * ゆかいな支払い方法（エナドリ払い・BOOTH払い等）では換算額が
+ * 小計を超えることがあり、そのまま記録する。負値・非数は0へ丸める。
+ */
+export function entryDiscount(e: Pick<LedgerEntry, 'discount'>): number {
+  const d = Math.trunc(Number(e.discount ?? 0));
+  if (!Number.isFinite(d)) return 0;
+  return Math.max(0, d);
+}
+
+/** 実際に差し引かれた額（小計まで。超過分は釣銭にならず切り捨て） */
+export function appliedDiscount(e: Pick<LedgerEntry, 'items' | 'discount'>): number {
+  return Math.min(entryDiscount(e), saleSubtotal(normalizeArray<SaleLine>(e.items)));
+}
+
+/**
+ * 値引き後の明細別金額。各明細の金額比で値引き後合計を按分する
+ * （最大剰余法、合計は小計-値引きと円単位で一致）。
+ */
+export function discountedLineAmounts(lines: SaleLine[], discount: number): number[] {
+  const weights = lines.map((l) => Math.max(0, l.price) * Math.max(0, l.qty));
+  const subtotal = weights.reduce((s, w) => s + w, 0);
+  const d = Math.max(0, Math.min(subtotal, Math.trunc(discount) || 0));
+  if (subtotal <= 0) return lines.map(() => 0);
+  if (d === 0) return weights;
+  return allocateSetPrice(subtotal - d, weights);
+}
+
+/**
+ * 明細1行分（数量込み）の受取人別金額。按分（1点あたり）がある場合は
+ * その比で値引き後明細額を割り直し、無ければ受取人全額。
+ * 合計は lineAmount と一致する。
+ */
+export function lineRecipientAmounts(line: SaleLine, lineAmount: number): SaleAllocation[] {
+  const allocations = normalizeArray<SaleAllocation>(line.allocations)
+    .filter((a) => a && typeof a.recipient === 'string' && Number.isFinite(a.amount));
+  if (allocations.length > 0 &&
+      allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
+    const weights = allocations.map((a) => Math.max(0, a.amount) * Math.max(0, line.qty));
+    const amounts = lineAmount <= 0
+      ? allocations.map(() => 0)
+      : allocateSetPrice(lineAmount, weights);
+    return allocations.map((a, i) => ({ recipient: a.recipient, amount: amounts[i] }));
+  }
+  return [{ recipient: line.recipient, amount: lineAmount }];
+}
+
 export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregate {
   const cancelledIds = new Set<string>();
   for (const e of entries) {
@@ -120,25 +176,16 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
           addToDrawer(e.change, -1);
         }
         saleCount++;
-        for (const line of normalizeArray<SaleLine>(e.items)) {
-          const amount = line.price * line.qty;
+        const saleLines = normalizeArray<SaleLine>(e.items);
+        const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+        saleLines.forEach((line, lineIdx) => {
+          const amount = lineAmounts[lineIdx];
           totalSales += amount;
           if (isSquare) squareTotal += amount;
-          // 受取人別按分（1点あたり。セット／単品の複数受取人）で売上を配る。
-          // 按分が無い／合計が価格と合わない旧データは recipient 全額に倒す
-          const allocations = normalizeArray<SaleAllocation>(line.allocations)
-            .filter((a) => a && typeof a.recipient === 'string' && Number.isFinite(a.amount));
-          if (allocations.length > 0 &&
-              allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
-            for (const a of allocations) {
-              const u = ensureUser(a.recipient);
-              u.sales += a.amount * line.qty;
-              if (isSquare) u.squareSales += a.amount * line.qty;
-            }
-          } else {
-            const u = ensureUser(line.recipient);
-            u.sales += amount;
-            if (isSquare) u.squareSales += amount;
+          for (const a of lineRecipientAmounts(line, amount)) {
+            const u = ensureUser(a.recipient);
+            u.sales += a.amount;
+            if (isSquare) u.squareSales += a.amount;
           }
           if (!items[line.itemId]) {
             items[line.itemId] = {
@@ -160,7 +207,7 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
             }
             items[comp.itemId].consumedQty += comp.qty * line.qty;
           }
-        }
+        });
         break;
       }
       case 'transfer-out': {
@@ -284,25 +331,19 @@ export function userItemSales(agg: Aggregate, user: string): ItemSummary[] {
   };
   for (const e of agg.effective) {
     if (e.type !== 'sale') continue;
-    for (const line of normalizeArray<SaleLine>(e.items)) {
-      const allocations = normalizeArray<SaleAllocation>(line.allocations)
-        .filter((a) => a && typeof a.recipient === 'string' && Number.isFinite(a.amount));
-      if (allocations.length > 0 &&
-          allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
-        // 按分あり: その人への按分額だけを売上とし、販売数は点数
-        const mine = allocations
-          .filter((a) => a.recipient === user)
-          .reduce((sum, a) => sum + a.amount, 0);
-        if (mine === 0 && !allocations.some((a) => a.recipient === user)) continue;
-        const row = ensure(line);
-        row.soldQty += line.qty;
-        row.soldAmount += mine * line.qty;
-      } else if (line.recipient === user) {
-        const row = ensure(line);
-        row.soldQty += line.qty;
-        row.soldAmount += line.price * line.qty;
-      }
-    }
+    const saleLines = normalizeArray<SaleLine>(e.items);
+    const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+    saleLines.forEach((line, lineIdx) => {
+      const mine = lineRecipientAmounts(line, lineAmounts[lineIdx])
+        .filter((a) => a.recipient === user)
+        .reduce((sum, a) => sum + a.amount, 0);
+      const isMine = lineRecipientAmounts(line, lineAmounts[lineIdx])
+        .some((a) => a.recipient === user);
+      if (!isMine) return;
+      const row = ensure(line);
+      row.soldQty += line.qty;
+      row.soldAmount += mine;
+    });
   }
   return Object.values(items);
 }
@@ -600,19 +641,14 @@ export function ledgerToJournalCsv(
     switch (e.type) {
       case 'sale': {
         const debit = e.paymentMethod === 'square' ? '未収金' : '現金';
-        for (const line of normalizeArray<SaleLine>(e.items)) {
-          const allocations = normalizeArray<SaleAllocation>(line.allocations)
-            .filter((a) => a && typeof a.recipient === 'string' && Number.isFinite(a.amount));
+        const saleLines = normalizeArray<SaleLine>(e.items);
+        const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+        saleLines.forEach((line, lineIdx) => {
           const summary = `${line.name} ×${line.qty}`;
-          if (allocations.length > 0 &&
-              allocations.reduce((sum, a) => sum + a.amount, 0) === line.price) {
-            for (const a of allocations) {
-              push(debit, '売上高', a.amount * line.qty, summary, a.recipient);
-            }
-          } else {
-            push(debit, '売上高', line.price * line.qty, summary, line.recipient);
+          for (const a of lineRecipientAmounts(line, lineAmounts[lineIdx])) {
+            push(debit, '売上高', a.amount, summary, a.recipient);
           }
-        }
+        });
         break;
       }
       case 'reserve':
