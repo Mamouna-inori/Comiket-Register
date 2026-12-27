@@ -5,7 +5,7 @@ import {
   Grid, IconButton, InputLabel, List, ListItem, ListItemText, ToggleButton,
   DownloadIcon, MenuItem, Paper, PersonAddIcon, RemoveIcon,
   ConfirmGuide, DateSettingField, PageNav, ScanTransition, ScreenNote, Select, SettingRow, SettingScreen, TableNote,
-  TextSettingField,
+  TenKey, TextSettingField,
   Stack, TextField,
   installPressHold, isSelectScreenOpen, registerLeaveGuard, requestLeave,
   triggerScanTransition, usePager, usePressTransition,
@@ -584,19 +584,6 @@ function PasswordScreen(props: {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [digits, props.mode]);
-  const keys: { text: string; aria: string; act: () => void; cls?: string }[] = [
-    ...['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((d) => ({
-      text: '０１２３４５６７８９'[Number(d)], aria: d, act: () => append(d),
-    })),
-    {
-      text: '←', aria: '1文字消去',
-      act: () => { setError(false); setDigits((p) => p.slice(0, -1)); },
-    },
-    {
-      text: '訂正', aria: '訂正（入力クリア）', cls: 'tkey-clear',
-      act: () => { setError(false); setDigits(''); },
-    },
-  ];
   return (
     <FullScreen code="C07CF" title="パスワード入力" trackDirty={false} onClose={props.onClose}>
       <ScreenBody>
@@ -619,19 +606,13 @@ function PasswordScreen(props: {
                 {'●'.repeat(digits.length)}{'○'.repeat(PASSWORD_LENGTH - digits.length)}
               </span>
             </div>
-            <div className="tkeypad-keys tpassword-keys">
-              {keys.map((k) => (
-                <button
-                  key={k.text}
-                  type="button"
-                  className={['tbtn', 'tkey', k.cls ?? ''].join(' ')}
-                  aria-label={k.aria}
-                  onClick={k.act}
-                >
-                  {k.text}
-                </button>
-              ))}
-            </div>
+            <TenKey
+              ariaLabel="パスワードテンキー"
+              confirmDisabled={digits.length !== PASSWORD_LENGTH}
+              onDigit={append}
+              onClear={() => { setError(false); setDigits(''); }}
+              onConfirm={submit}
+            />
           </div>
           <div className="tpassword-error-slot">
             {error && <Alert severity="error">パスワードが違います</Alert>}
@@ -1732,19 +1713,6 @@ function DiscountScreen(props: {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
-  const keys: { text: string; aria: string; act: () => void; cls?: string }[] = [
-    ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => ({
-      text: '０１２３４５６７８９'[Number(d)], aria: d, act: () => append(d),
-    })),
-    { text: '訂正', aria: '訂正（入力クリア）', act: () => setValue(0), cls: 'tdkey-fn' },
-    { text: '０', aria: '0', act: () => append('0') },
-    {
-      text: '確定', aria: '確定',
-      // 確定は遷移系: 凹み→戻り→遷移の待ちを適用（数字入力は即時のまま）
-      act: () => press.run(() => props.onSet(value)),
-      cls: 'tdkey-fn tbtn-set-blink',
-    },
-  ];
   return (
     <FullScreen code="C01AF" title={`値引き入力（${props.name}）`} onClose={props.onClose}>
       <ScreenBody>
@@ -1769,19 +1737,12 @@ function DiscountScreen(props: {
               </tbody>
             </table>
           </div>
-          <div className="tdiscount-keys" role="group" aria-label="値引き額テンキー">
-            {keys.map((k) => (
-              <button
-                key={k.text}
-                type="button"
-                className={['tbtn', 'tkey', 'tdkey', k.cls ?? '', k.text === '確定' && press.pressed ? 'tbtn-pressed' : ''].join(' ')}
-                aria-label={k.aria}
-                onClick={k.act}
-              >
-                {k.text}
-              </button>
-            ))}
-          </div>
+          <TenKey
+            ariaLabel="値引き額テンキー"
+            onDigit={append}
+            onClear={() => setValue(0)}
+            onConfirm={() => props.onSet(value)}
+          />
         </div>
       </ScreenBody>
       <div className="tmsg-slot">
@@ -2464,6 +2425,8 @@ function WithdrawScreen(props: {
             label={props.settlement ? '渡す額' : '出金額'}
             value={amount}
             onChange={setAmount}
+            onConfirm={goNext}
+            confirmDisabled={!canNext}
           />
             </>
           ) : (
@@ -2621,6 +2584,8 @@ function AdjustScreen(props: {
             label="調整額"
             value={amount}
             onChange={setAmount}
+            onConfirm={goNext}
+            confirmDisabled={!canNext}
           />
             </>
           ) : (
@@ -2819,6 +2784,8 @@ function TransferScreen(props: {
             label="受け渡し額"
             value={amount}
             onChange={setAmount}
+            onConfirm={goNext}
+            confirmDisabled={!canNext}
           />
             </>
           ) : (
