@@ -9,6 +9,7 @@ import {
   ModeId,
   UserInfo,
   ALL_MODES,
+  isDiscountItem,
   normalizeCounts,
   normalizeItem,
   stripUndefined,
@@ -81,6 +82,12 @@ interface DemoData {
 
 function seedSharedItems(now: number): Record<string, Item> {
   return {
+    'demo-shared-discount-1': {
+      id: 'demo-shared-discount-1', name: 'エナドリ払い', price: 0, stock: null,
+      recipient: 'ミチザワ', kind: 'discount',
+      discountItemIds: ['demo-shared-1', 'demo-shared-2'],
+      updatedAt: now, updatedBy: 'ミチザワ',
+    },
     'demo-shared-1': {
       id: 'demo-shared-1', name: '矢切新刊（共有カタログ）', price: 1000, stock: 30,
       recipient: 'ミチザワ', updatedAt: now, updatedBy: 'ミチザワ',
@@ -145,6 +152,12 @@ function seedDemo(): DemoData {
     'demo-item-4': {
       id: 'demo-item-4', name: '無料ペーパー', price: 0, stock: 100,
       recipient: '方向幕量産者', updatedAt: now, updatedBy: '方向幕量産者',
+    },
+    'demo-discount-1': {
+      id: 'demo-discount-1', name: 'エナドリ払い', price: 0, stock: null,
+      recipient: 'まもうな', kind: 'discount',
+      discountItemIds: ['demo-item-1', 'demo-item-2'],
+      updatedAt: now, updatedBy: 'まもうな',
     },
   };
   const ledger: Record<string, LedgerEntry> = {
@@ -420,6 +433,8 @@ export interface EventsState {
 }
 export interface EventDataState {
   items: Item[];
+  /** 値引き登録（kind='discount'。頒布物と同じ場所に保存） */
+  discounts: Item[];
   entries: LedgerEntry[];
   loaded: boolean;
 }
@@ -469,7 +484,18 @@ export function getSharedItems(): Item[] {
   const raw = isDemo
     ? loadDemo().sharedItems
     : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
-  return Object.values(raw).map(normalizeItem).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  return Object.values(raw).map(normalizeItem).filter((i) => !isDiscountItem(i))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+}
+
+/** 共有カタログの値引き登録 */
+export function getSharedDiscounts(): Item[] {
+  ensureSharedItemsSubscription();
+  const raw = isDemo
+    ? loadDemo().sharedItems
+    : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
+  return Object.values(raw).map(normalizeItem).filter(isDiscountItem)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
 export function writeSharedItem(item: Item) {
@@ -967,9 +993,11 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
     : mergePending(ledgerCache.get(eventId) ?? {}, `register/ledger/${eventId}/`);
 
   let items: Item[];
+  let discounts: Item[];
   if (shared) {
     const catalog = getSharedItems();
-    const catalogIds = new Set(catalog.map((i) => i.id));
+    const catalogDiscounts = getSharedDiscounts();
+    const catalogIds = new Set([...catalog, ...catalogDiscounts].map((i) => i.id));
     const legacyOnly = Object.values(rawItems).map(normalizeItem).filter((i) => !catalogIds.has(i.id));
     // 旧形式の頒布物を共有カタログへ移行（レンダー中の書き込みを避けて遅延実行）
     for (const item of legacyOnly) {
@@ -979,13 +1007,21 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
         setTimeout(() => writeSharedItem(item), 0);
       }
     }
-    items = [...catalog, ...legacyOnly].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    items = [...catalog, ...legacyOnly.filter((i) => !isDiscountItem(i))]
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    discounts = [...catalogDiscounts, ...legacyOnly.filter(isDiscountItem)]
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   } else {
-    items = Object.values(rawItems).map(normalizeItem).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    const all = Object.values(rawItems).map(normalizeItem);
+    items = all.filter((i) => !isDiscountItem(i))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    discounts = all.filter(isDiscountItem)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   }
 
   return {
     items,
+    discounts,
     entries: Object.values(rawLedger).sort((a, b) => a.createdAt - b.createdAt),
     loaded:
       isDemo ||

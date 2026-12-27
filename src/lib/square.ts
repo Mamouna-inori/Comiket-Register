@@ -1,4 +1,4 @@
-import { LedgerEntry, ModeId, SaleLine, normalizeArray } from './types';
+import { LedgerEntry, ModeId, SaleDiscount, SaleLine, normalizeArray } from './types';
 import { authKey, requiresPassword } from './auth';
 
 /**
@@ -63,6 +63,7 @@ export interface SquarePending {
   total: number;
   /** 入力された値引き額（換算額。小計超過もあり得る） */
   discount?: number;
+  discounts?: SaleDiscount[];
   createdAt: number;
   demo?: boolean;
 }
@@ -317,6 +318,9 @@ export function buildSquareSaleEntry(
     items: pending.lines,
     total: pending.total,
     ...(pending.discount && pending.discount > 0 ? { discount: pending.discount } : {}),
+    ...(pending.discounts && pending.discounts.length > 0
+      ? { discounts: pending.discounts }
+      : {}),
     received: {},
     change: {},
     paymentMethod: 'square',

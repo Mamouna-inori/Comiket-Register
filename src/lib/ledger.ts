@@ -4,6 +4,7 @@ import {
   Item,
   LedgerEntry,
   SaleAllocation,
+  SaleDiscount,
   SaleLine,
   countsTotal,
   emptyCounts,
@@ -13,6 +14,7 @@ import {
   normalizeArray,
   normalizeComponents,
   normalizeCounts,
+  normalizeRecipients,
 } from './types';
 
 export interface UserSummary {
@@ -68,32 +70,97 @@ export function saleSubtotal(lines: SaleLine[]): number {
 }
 
 /**
- * 台帳saleに入力された値引き額（換算額。旧データは0）。
- * ゆかいな支払い方法（エナドリ払い・BOOTH払い等）では換算額が
- * 小計を超えることがあり、そのまま記録する。負値・非数は0へ丸める。
+ * 台帳saleに適用された値引き一覧。discounts があればそれを正規化し、
+ * 無ければ旧形式の discount（全明細対象の単一値引き）として読む。
+ * 入力額（換算額）は適用対象小計を超える場合があり、そのまま保持する。
  */
-export function entryDiscount(e: Pick<LedgerEntry, 'discount'>): number {
-  const d = Math.trunc(Number(e.discount ?? 0));
-  if (!Number.isFinite(d)) return 0;
-  return Math.max(0, d);
+export function entryDiscounts(
+  e: Pick<LedgerEntry, 'items' | 'discount' | 'discounts'>,
+): SaleDiscount[] {
+  const list = normalizeArray<SaleDiscount>(e.discounts)
+    .filter((d) => d && typeof d.name === 'string')
+    .map((d) => ({
+      ...(typeof d.discountId === 'string' && d.discountId ? { discountId: d.discountId } : {}),
+      name: d.name,
+      amount: Math.max(0, Math.trunc(Number(d.amount)) || 0),
+      applied: Math.max(0, Math.trunc(Number(d.applied)) || 0),
+      ...(normalizeRecipients(d.itemIds).length > 0
+        ? { itemIds: normalizeRecipients(d.itemIds) }
+        : {}),
+    }));
+  if (list.length > 0) return list;
+  const amount = Math.max(0, Math.trunc(Number(e.discount ?? 0)) || 0);
+  if (amount <= 0) return [];
+  const subtotal = saleSubtotal(normalizeArray<SaleLine>(e.items));
+  return [{ name: '値引き', amount, applied: Math.min(amount, subtotal) }];
 }
 
-/** 実際に差し引かれた額（小計まで。超過分は釣銭にならず切り捨て） */
-export function appliedDiscount(e: Pick<LedgerEntry, 'items' | 'discount'>): number {
-  return Math.min(entryDiscount(e), saleSubtotal(normalizeArray<SaleLine>(e.items)));
+/** 入力された値引き額の合計（換算額） */
+export function entryDiscount(e: Pick<LedgerEntry, 'items' | 'discount' | 'discounts'>): number {
+  return entryDiscounts(e).reduce((s, d) => s + d.amount, 0);
+}
+
+/** 実際に差し引かれた額の合計（適用対象の残額まで） */
+export function appliedDiscount(e: Pick<LedgerEntry, 'items' | 'discount' | 'discounts'>): number {
+  const lines = normalizeArray<SaleLine>(e.items);
+  return appliedDiscountAmounts(lines, entryDiscounts(e)).reduce((s, v) => s + v, 0);
 }
 
 /**
- * 値引き後の明細別金額。各明細の金額比で値引き後合計を按分する
- * （最大剰余法、合計は小計-値引きと円単位で一致）。
+ * 値引きを順に適用したときの各値引きの実差引額。
+ * 各値引きは適用対象明細の「その時点の残額」までしか差し引けず、
+ * 超過分は釣銭にならず切り捨てられる。
  */
-export function discountedLineAmounts(lines: SaleLine[], discount: number): number[] {
-  const weights = lines.map((l) => Math.max(0, l.price) * Math.max(0, l.qty));
-  const subtotal = weights.reduce((s, w) => s + w, 0);
-  const d = Math.max(0, Math.min(subtotal, Math.trunc(discount) || 0));
-  if (subtotal <= 0) return lines.map(() => 0);
-  if (d === 0) return weights;
-  return allocateSetPrice(subtotal - d, weights);
+export function appliedDiscountAmounts(
+  lines: SaleLine[],
+  discounts: { amount: number; itemIds?: string[] }[],
+): number[] {
+  let amounts = lines.map((l) => Math.max(0, l.price) * Math.max(0, l.qty));
+  return discounts.map((d) => {
+    const targets = targetLineIndexes(lines, d.itemIds);
+    const targetTotal = targets.reduce((s, i) => s + amounts[i], 0);
+    const applied = Math.max(0, Math.min(Math.trunc(d.amount) || 0, targetTotal));
+    amounts = applyDiscountToLines(amounts, targets, applied);
+    return applied;
+  });
+}
+
+function targetLineIndexes(lines: SaleLine[], itemIds?: string[]): number[] {
+  const ids = normalizeRecipients(itemIds);
+  if (ids.length === 0) return lines.map((_, i) => i);
+  const set = new Set(ids);
+  return lines.map((l, i) => (set.has(l.itemId) ? i : -1)).filter((i) => i >= 0);
+}
+
+function applyDiscountToLines(
+  amounts: number[], targets: number[], applied: number,
+): number[] {
+  if (applied <= 0 || targets.length === 0) return amounts;
+  const weights = targets.map((i) => amounts[i]);
+  const targetTotal = weights.reduce((s, w) => s + w, 0);
+  const reduced = allocateSetPrice(targetTotal - applied, weights);
+  const next = [...amounts];
+  targets.forEach((lineIdx, k) => { next[lineIdx] = reduced[k]; });
+  return next;
+}
+
+/**
+ * 値引き後の明細別金額。値引きごとに適用対象明細の金額比で按分する
+ * （最大剰余法、合計は小計-実差引合計と円単位で一致）。
+ * 適用対象外の明細は減らない。
+ */
+export function discountedLineAmounts(
+  lines: SaleLine[],
+  discounts: { amount: number; itemIds?: string[] }[],
+): number[] {
+  let amounts = lines.map((l) => Math.max(0, l.price) * Math.max(0, l.qty));
+  for (const d of discounts) {
+    const targets = targetLineIndexes(lines, d.itemIds);
+    const targetTotal = targets.reduce((s, i) => s + amounts[i], 0);
+    const applied = Math.max(0, Math.min(Math.trunc(d.amount) || 0, targetTotal));
+    amounts = applyDiscountToLines(amounts, targets, applied);
+  }
+  return amounts;
 }
 
 /**
@@ -177,7 +244,7 @@ export function aggregate(entries: LedgerEntry[], userNames: string[]): Aggregat
         }
         saleCount++;
         const saleLines = normalizeArray<SaleLine>(e.items);
-        const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+        const lineAmounts = discountedLineAmounts(saleLines, entryDiscounts(e));
         saleLines.forEach((line, lineIdx) => {
           const amount = lineAmounts[lineIdx];
           totalSales += amount;
@@ -332,7 +399,7 @@ export function userItemSales(agg: Aggregate, user: string): ItemSummary[] {
   for (const e of agg.effective) {
     if (e.type !== 'sale') continue;
     const saleLines = normalizeArray<SaleLine>(e.items);
-    const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+    const lineAmounts = discountedLineAmounts(saleLines, entryDiscounts(e));
     saleLines.forEach((line, lineIdx) => {
       const mine = lineRecipientAmounts(line, lineAmounts[lineIdx])
         .filter((a) => a.recipient === user)
@@ -642,7 +709,7 @@ export function ledgerToJournalCsv(
       case 'sale': {
         const debit = e.paymentMethod === 'square' ? '未収金' : '現金';
         const saleLines = normalizeArray<SaleLine>(e.items);
-        const lineAmounts = discountedLineAmounts(saleLines, entryDiscount(e));
+        const lineAmounts = discountedLineAmounts(saleLines, entryDiscounts(e));
         saleLines.forEach((line, lineIdx) => {
           const summary = `${line.name} ×${line.qty}`;
           for (const a of lineRecipientAmounts(line, lineAmounts[lineIdx])) {
