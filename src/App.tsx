@@ -6225,7 +6225,7 @@ export default function App() {
             borderBottom: `1px solid ${TIMS.lineDim}`,
           }}
         >
-          <Typography sx={{ fontSize: 16, color: '#ffffff' }}>
+          <Typography data-halfwidth sx={{ fontSize: 16, color: '#ffffff' }}>
             {SCREEN_CODES[screenKey]}
           </Typography>
           <span className="ttitle" style={{ transform: `scaleX(${titleScale(SCREEN_TITLES[screenKey])})` }}>{SCREEN_TITLES[screenKey]}</span>
