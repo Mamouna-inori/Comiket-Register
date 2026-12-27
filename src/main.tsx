@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { installFullWidthDigits } from './ui';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -11,6 +12,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
+installFullWidthDigits(document.getElementById('root')!);
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
