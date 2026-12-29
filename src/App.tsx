@@ -23,6 +23,7 @@ import {
   ModeId,
   SaleDiscount,
   SaleLine,
+  PaymentRestriction,
   UserInfo,
   ALL_MODES,
   addCounts,
@@ -41,14 +42,17 @@ import {
   registerEntries,
   variationAxisValues,
   findVariationItem,
+  addVariationSelection,
   normalizeCounts,
+  paymentRestrictionLabel,
   yen,
 } from './lib/types';
 import { makeChange, makePartialChange, settleAllocation } from './lib/money';
 import {
   Aggregate, aggregate, buildSaleLine, ledgerToJournalCsv, maxCartQty,
   orderUsersSelfFirst, remainingStock, isLowCash, settlementProgress, userItemSales,
-  appliedDiscountAmounts, entryDiscount, entryDiscounts, saleSubtotal,
+  appliedDiscountAmounts, entryDiscount, entryDiscounts, entrySquareAmount,
+  saleSubtotal, squarePaymentBounds,
 } from './lib/ledger';
 import {
   archiveUser,
@@ -80,11 +84,13 @@ import {
   SQUARE_CALLBACK_URL,
   SQUARE_SANDBOX_WARNING,
   SQUARE_TENDER_LABEL,
+  SquarePaid,
   SquarePending,
   buildSquareSaleEntry,
   buildSquareUrl,
   canOpenSquareApp,
   clearSquareLaunchMark,
+  clearSquarePaid,
   clearSquarePending,
   hasCancelSlot,
   isCancelButtonHidden,
@@ -94,11 +100,13 @@ import {
   isTransactionProcessed,
   loadSquareClientId,
   loadSquareLaunchMark,
+  loadSquarePaid,
   loadSquarePending,
   markSquareLaunch,
   markTransactionProcessed,
   parseSquareCallback,
   saveSquareClientId,
+  saveSquarePaid,
   saveSquarePending,
   squareAuthRestoreKey,
   stripSquareCallbackParams,
@@ -160,6 +168,7 @@ const SCREEN_CODES = {
   register: 'D01AB', // レジ
   items: 'C07AA',    // 頒布物
   discounts: 'C07AH', // 値引き一覧（独立画面）
+  restrictions: 'C07AI', // 支払い制限一覧
   cash: 'C08AA',     // レジ金
   history: 'S00AA',  // 履歴
   summary: 'D01AA',  // 集計・精算
@@ -173,6 +182,7 @@ const SCREEN_TITLES = {
   register: 'レジ',
   items: '頒布物',
   discounts: '値引き',
+  restrictions: '支払い制限',
   cash: 'レジ金',
   history: '履歴',
   summary: '集計・精算',
@@ -1114,9 +1124,12 @@ function entryAmount(e: LedgerEntry): number {
 
 function entryDetail(e: LedgerEntry): string {
   if (e.type === 'sale') {
-    const method = e.paymentMethod === 'square'
-      ? `Square（${e.squareTender ? SQUARE_TENDER_LABEL[e.squareTender] : '決済'}）`
-      : '';
+    const squareAmt = entrySquareAmount(e);
+    const method = e.paymentMethod === 'mixed'
+      ? `一部Square（Square ${yen(squareAmt)}・現金 ${yen((e.total ?? 0) - squareAmt)}）`
+      : e.paymentMethod === 'square'
+        ? `Square（${e.squareTender ? SQUARE_TENDER_LABEL[e.squareTender] : '決済'}）`
+        : '';
     const items = (e.items ?? []).map((l) =>
       l.components && l.components.length > 0
         ? `${l.name}×${l.qty}（${l.components.map((c) => `${c.name}×${c.qty}`).join('・')}）`
@@ -1418,11 +1431,15 @@ function discountTargetLabel(def: Item, items: Item[]): string {
 
 
 /**
- * バリエーション選択画面（C01AG）。レジ画面でグループ項目を押すと開き、
- * 軸1（営業所等）選択画面→軸2（色等）選択画面と画面を分けて遷移し、
- * 組み合わせを選んで数量設定へ進む。軸2を持たない品目（色なし等）は
- * 軸1の選択でそのまま数量設定へ。存在しない組み合わせ・完売の
- * 組み合わせは選択不可（カート内は可）。戻るは色→営業所→レジの階層。
+ * バリエーション選択画面（C01AG）。レジ画面でグループ項目を押すと開く。
+ * 軸1（営業所等）は複数トグル選択でき、次へで選択した営業所ごとに
+ * 軸2（色等）選択画面を順に回る（色も複数選択可。軸2を持たない
+ * 営業所は色画面を挟まない）。最後の確定で選んだ組み合わせを各1個
+ * まとめてカートへ加算する（既にカートにある品目は数量加算。数量の
+ * 変更は会計確認等から）。カート投入済みの組み合わせは数量を表示し、
+ * 営業所画面・色画面の「カート投入済み」内訳から個別に取り消せる。
+ * 完売の営業所・色は選択不可。戻るは色→営業所→レジの階層で、
+ * 途中で戻っても選択は保持される。
  */
 function VariationSelectScreen(props: {
   group: string;
@@ -1430,36 +1447,47 @@ function VariationSelectScreen(props: {
   cart: Record<string, number>;
   remainingOf: (item: Item) => number | null;
   onClose: () => void;
-  onSelect: (item: Item) => void;
+  onApply: (items: Item[]) => void;
+  onRemoveFromCart: (item: Item) => void;
 }) {
   const axis1Values = variationAxisValues(props.items, 1);
   const axis2Values = variationAxisValues(props.items, 2);
-  const inCartItem = props.items.find((i) => (props.cart[i.id] ?? 0) > 0);
-  const [stage, setStage] = useState<'axis1' | 'axis2'>('axis1');
-  const [axis1, setAxis1] = useState<string | null>(
-    () => (inCartItem ? itemVariation(inCartItem)?.axis1 || null : null),
-  );
-  const [axis2, setAxis2] = useState<string | null>(
-    () => (inCartItem ? itemVariation(inCartItem)?.axis2 || null : null),
-  );
   const axis1Name = props.items.map((i) => itemVariation(i)?.axis1Name).find(Boolean) ?? '種類';
   const axis2Name = props.items.map((i) => itemVariation(i)?.axis2Name).find(Boolean) ?? '色・種類';
-  const selectable = (item: Item | null): item is Item =>
-    item !== null && ((props.remainingOf(item) ?? 1) > 0 || (props.cart[item.id] ?? 0) > 0);
+  // 今回カートへ加える組み合わせ（品目ID）と、選択中の軸1値
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [selectedAxis1, setSelectedAxis1] = useState<ReadonlySet<string>>(new Set());
+  // 色画面を回る軸1値の列と現在位置（nullは軸1画面）
+  const [queue, setQueue] = useState<string[] | null>(null);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const itemsOfAxis1 = (v: string) =>
+    props.items.filter((i) => itemVariation(i)?.axis1 === v);
+  const cartQtyOf = (items: Item[]) =>
+    items.reduce((s, i) => s + (props.cart[i.id] ?? 0), 0);
+  const cartItems = props.items.filter((i) => (props.cart[i.id] ?? 0) > 0);
+  // 在庫が残っているか、カート投入済み（取り消し・加算の対象）なら選べる。
+  // カート内数量が残在庫に達している品目はこれ以上加算できない
+  const addable = (item: Item | null): item is Item => {
+    if (item === null) return false;
+    const remaining = props.remainingOf(item);
+    return remaining === null || remaining > (props.cart[item.id] ?? 0);
+  };
   const stockLabel = (items: Item[]) => {
-    if (items.some((i) => props.remainingOf(i) === null)) return '在庫無制限';
+    const cartQty = cartQtyOf(items);
+    const cartLabel = cartQty > 0 ? `・カート×${cartQty}` : '';
+    if (items.some((i) => props.remainingOf(i) === null)) return `在庫無制限${cartLabel}`;
     const total = items.reduce((s, i) => s + Math.max(0, props.remainingOf(i) ?? 0), 0);
-    return total > 0 ? `残${total}` : '完売';
+    return `${total > 0 ? `残${total}` : '完売'}${cartLabel}`;
   };
   const choiceButton = (
-    value: string, selectedValue: string | null, items: Item[], onPick: () => void,
+    value: string, selected: boolean, items: Item[], onPick: () => void,
   ) => {
-    const disabled = items.length === 0 || items.every((i) => !selectable(i));
+    const disabled = !selected && (items.length === 0 || items.every((i) => !addable(i)));
     return (
       <Button
         key={value}
-        className={selectedValue === value ? 'tchoice-btn tbtn-selected' : 'tchoice-btn'}
-        aria-pressed={selectedValue === value}
+        className={selected ? 'tchoice-btn tbtn-selected' : 'tchoice-btn'}
+        aria-pressed={selected}
         disabled={disabled}
         onClick={onPick}
       >
@@ -1468,55 +1496,134 @@ function VariationSelectScreen(props: {
       </Button>
     );
   };
-  const pickAxis1 = (v: string) => {
-    setAxis1(v);
-    setAxis2(null);
-    const groupItems = props.items.filter((i) => itemVariation(i)?.axis1 === v);
-    // 軸2を持つ品目が無ければ（色なし等）色画面を挟まず数量設定へ
-    if (!groupItems.some((i) => itemVariation(i)?.axis2)) {
+  // カート投入済み内訳（個別取消つき）
+  const cartList = (items: Item[]) => items.length === 0 ? null : (
+    <div className="tvariation-cart">
+      <div className="tvariation-axis-name">カート投入済み</div>
+      {items.map((item) => {
+        const v = itemVariation(item);
+        const label = [v?.axis1, v?.axis2].filter(Boolean).join('・') || item.name;
+        return (
+          <div key={item.id} className="tvariation-cart-row">
+            <span className="tvariation-cart-name">{label}</span>
+            <span className="tvariation-cart-qty">×{props.cart[item.id] ?? 0}</span>
+            <Button
+              className="tvariation-cart-cancel"
+              aria-label={`${label}をカートから取り消す`}
+              onClick={() => props.onRemoveFromCart(item)}
+            >
+              取消
+            </Button>
+          </div>
+        );
+      })}
+    </div>
+  );
+  const togglePicked = (item: Item) => {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
+  const toggleAxis1 = (v: string) => {
+    const groupItems = itemsOfAxis1(v);
+    const hasAxis2 = groupItems.some((i) => itemVariation(i)?.axis2);
+    setSelectedAxis1((prev) => {
+      const next = new Set(prev);
+      if (next.has(v)) next.delete(v);
+      else next.add(v);
+      return next;
+    });
+    if (selectedAxis1.has(v)) {
+      // 選択を外したら、その営業所の今回分も外す
+      setPicked((prev) => new Set([...prev].filter(
+        (id) => !groupItems.some((i) => i.id === id),
+      )));
+    } else if (!hasAxis2) {
+      // 色なし営業所は色画面を挟まずそのまま今回分に入れる
       const item = findVariationItem(props.items, v, '');
-      if (selectable(item)) props.onSelect(item);
+      if (addable(item)) {
+        setPicked((prev) => new Set(prev).add(item.id));
+      }
+    }
+  };
+  const colorQueue = axis1Values.filter(
+    (v) => selectedAxis1.has(v) && itemsOfAxis1(v).some((i) => itemVariation(i)?.axis2),
+  );
+  const apply = () => {
+    props.onApply(props.items.filter((i) => picked.has(i.id)));
+  };
+  const goNextFromAxis1 = () => {
+    if (colorQueue.length === 0) {
+      apply();
       return;
     }
     triggerScanTransition();
-    setStage('axis2');
+    setQueue(colorQueue);
+    setQueueIndex(0);
   };
-  const pickAxis2 = (v: string) => {
-    setAxis2(v);
-    if (axis1 === null) return;
-    const item = findVariationItem(props.items, axis1, v);
-    if (selectable(item)) props.onSelect(item);
-  };
-  const goBackToAxis1 = () => {
-    triggerScanTransition();
-    setStage('axis1');
-  };
-  if (stage === 'axis2' && axis1 !== null) {
+  if (queue !== null) {
+    const axis1 = queue[queueIndex];
     const noneItem = findVariationItem(props.items, axis1, '');
+    const isLast = queueIndex >= queue.length - 1;
     return (
       <FullScreen code="C01AG" title={`${props.group} ${axis2Name}選択`} trackDirty={false} onClose={props.onClose}>
         <ScreenBody>
           <div className="tvariation-layout">
             <div className="tvariation-axis">
-              <div className="tvariation-axis-name">{axis1Name}：{axis1}</div>
+              <div className="tvariation-axis-name">
+                {axis1Name}：{axis1}（{queueIndex + 1}/{queue.length}）
+              </div>
               <div className="tvariation-grid">
-                {axis2Values.map((v) => choiceButton(
-                  v, axis2,
-                  props.items.filter((i) => {
-                    const vi = itemVariation(i);
-                    return vi?.axis1 === axis1 && vi?.axis2 === v;
-                  }),
-                  () => pickAxis2(v),
-                ))}
-                {noneItem && choiceButton('指定なし', axis2 === '' ? '指定なし' : null, [noneItem], () => pickAxis2(''))}
+                {axis2Values.map((v) => {
+                  const item = findVariationItem(props.items, axis1, v);
+                  return choiceButton(
+                    v, item !== null && picked.has(item.id),
+                    item ? [item] : [],
+                    () => { if (item) togglePicked(item); },
+                  );
+                })}
+                {noneItem && choiceButton(
+                  '指定なし', picked.has(noneItem.id), [noneItem],
+                  () => togglePicked(noneItem),
+                )}
               </div>
             </div>
+            {cartList(cartItems.filter((i) => itemVariation(i)?.axis1 === axis1))}
           </div>
         </ScreenBody>
-        <ScreenNote>{axis2Name}を選んでください。完売・取扱のない組み合わせは選べません。</ScreenNote>
+        <ScreenNote>
+          {axis1}の{axis2Name}を選んでください（複数可）。完売・取扱のない組み合わせは選べません。
+          カート投入済みは内訳の「取消」で外せます。
+        </ScreenNote>
         <ScreenActions className="toperation-compact">
-          <Button className="tbtn-stage-back" onClick={goBackToAxis1}>戻る</Button>
+          <Button
+            className="tbtn-stage-back"
+            onClick={() => {
+              triggerScanTransition();
+              if (queueIndex > 0) setQueueIndex(queueIndex - 1);
+              else setQueue(null);
+            }}
+          >
+            戻る
+          </Button>
           <Box sx={{ flex: 1 }} />
+          <Button
+            variant="contained"
+            className="tbtn-set-blink"
+            onClick={() => {
+              if (isLast) {
+                apply();
+                return;
+              }
+              triggerScanTransition();
+              setQueueIndex(queueIndex + 1);
+            }}
+          >
+            {isLast ? '確定' : '次へ'}
+          </Button>
         </ScreenActions>
       </FullScreen>
     );
@@ -1529,16 +1636,15 @@ function VariationSelectScreen(props: {
             <div className="tvariation-axis-name">{axis1Name}</div>
             <div className="tvariation-grid">
               {axis1Values.map((v) => choiceButton(
-                v, axis1,
-                props.items.filter((i) => itemVariation(i)?.axis1 === v),
-                () => pickAxis1(v),
+                v, selectedAxis1.has(v), itemsOfAxis1(v), () => toggleAxis1(v),
               ))}
               {axis1Values.length === 0 && props.items.map((item) => (
                 <Button
                   key={item.id}
-                  className="tchoice-btn"
-                  disabled={!selectable(item)}
-                  onClick={() => props.onSelect(item)}
+                  className={picked.has(item.id) ? 'tchoice-btn tbtn-selected' : 'tchoice-btn'}
+                  aria-pressed={picked.has(item.id)}
+                  disabled={!picked.has(item.id) && !addable(item)}
+                  onClick={() => togglePicked(item)}
                 >
                   <span>{item.name}</span>
                   <span className="tchoice-sub">{stockLabel([item])}</span>
@@ -1546,12 +1652,24 @@ function VariationSelectScreen(props: {
               ))}
             </div>
           </div>
+          {cartList(cartItems)}
         </div>
       </ScreenBody>
-      <ScreenNote>{axis1Name}を選んでください。完売の{axis1Name}は選べません。</ScreenNote>
+      <ScreenNote>
+        {axis1Name}を選んでください（複数可）。完売の{axis1Name}は選べません。
+        カート投入済みは内訳の「取消」で外せます。
+      </ScreenNote>
       <ScreenActions className="toperation-compact">
         <Button onClick={props.onClose}>戻る</Button>
         <Box sx={{ flex: 1 }} />
+        <Button
+          variant="contained"
+          className={selectedAxis1.size > 0 || picked.size > 0 ? 'tbtn-set-blink' : undefined}
+          disabled={selectedAxis1.size === 0 && picked.size === 0}
+          onClick={goNextFromAxis1}
+        >
+          {colorQueue.length === 0 && (selectedAxis1.size > 0 || picked.size > 0) ? '確定' : '次へ'}
+        </Button>
       </ScreenActions>
     </FullScreen>
   );
@@ -1751,8 +1869,14 @@ function DiscountDefScreen(props: {
                     aria-pressed={pendingAll}
                     aria-label="全頒布物に適用"
                     onClick={() => {
-                      setPendingAll(true);
-                      setPendingIds(candidates.map((i) => i.id));
+                      // トグル: オンで個別も全選択、オフで個別も全解除（0件）
+                      if (pendingAll) {
+                        setPendingAll(false);
+                        setPendingIds([]);
+                      } else {
+                        setPendingAll(true);
+                        setPendingIds(candidates.map((i) => i.id));
+                      }
                     }}
                   >
                     選択
@@ -1791,6 +1915,211 @@ function DiscountDefScreen(props: {
                       <div className={selected ? 'tsetting-value-inner tdiscount-target-value-selected' : 'tsetting-value-inner'}>
                         <span className="tsetting-value-text">
                           {item.name}{item.archived ? '（アーカイブ済み）' : ''}（{yen(item.price)}）
+                        </span>
+                        <span className="tdiscount-target-state">
+                          {selected ? '対象' : '対象外'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {candidates.length === 0 && (
+                <div className="tsetting-row">
+                  <div className="tsetting-value">
+                    <div className="tsetting-value-inner">
+                      <span className="tsetting-value-text">頒布物がありません。先に頒布物を登録してください。</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </SettingScreen>
+      )}
+    </FullScreen>
+  );
+}
+
+/**
+ * 支払い制限登録画面（C07AJ）。名称・種別（Square不可／現金不可）と
+ * 対象頒布物を登録し、保存時に対象品目の paymentRestriction へ一括適用する
+ * （品目側フラグが単一の真実。登録は一括適用のための束）。
+ * 対象から外れた品目は、同じ種別の制限が付いていれば解除する。
+ */
+function PaymentRestrictionDefScreen(props: {
+  actor: string;
+  initial: Item | null;
+  items: Item[];
+  onClose: () => void;
+  onSave: (def: Item, targetIds: string[], kind: PaymentRestriction) => void;
+}) {
+  const [name, setName] = useState(props.initial?.name ?? '');
+  const [kind, setKind] = useState<PaymentRestriction>(
+    props.initial?.paymentRestriction ?? 'no-square',
+  );
+  const [targetIds, setTargetIds] = useState<string[]>(
+    props.initial?.restrictionItemIds ?? [],
+  );
+  const [openField, setOpenField] = useState<null | 'kind' | 'targets'>(null);
+  const [pendingKind, setPendingKind] = useState<PaymentRestriction>('no-square');
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const candidates = props.items.filter(
+    (i) => !i.archived || targetIds.includes(i.id),
+  );
+  const pager = usePager(candidates.length, 52);
+  const valid = name.trim().length > 0 && targetIds.length > 0;
+  const targetNames = targetIds
+    .map((id) => props.items.find((i) => i.id === id)?.name ?? '（不明）');
+  const pendingNames = pendingIds
+    .map((id) => props.items.find((i) => i.id === id)?.name ?? '（不明）');
+  const pendingNote = pendingIds.length === 0
+    ? '対象にする頒布物を選んでください'
+    : `対象（${pendingIds.length}件）: ${
+        pendingNames.length <= 3
+          ? pendingNames.join('・')
+          : `${pendingNames.slice(0, 2).join('・')}・他${pendingNames.length - 2}件`
+      }`;
+  return (
+    <FullScreen code="C07AJ" title="支払い制限管理" onClose={props.onClose}>
+      <ScreenBody>
+        <div className="tsetting-table-wrap">
+          <div className="tsetting-table">
+            <TextSettingField
+              label="名称" code="C07AJ" title="支払い制限名称設定"
+              fieldLabel="支払い制限名称（例: 委託分は現金のみ）"
+              value={name} onChange={setName}
+            />
+            <SettingRow
+              separator
+              label="種別"
+              value={paymentRestrictionLabel(kind)}
+              onOpen={() => {
+                setPendingKind(kind);
+                setOpenField('kind');
+              }}
+            />
+            <SettingRow
+              separator
+              label="対象"
+              value={targetIds.length > 0
+                ? `対象（${targetIds.length}件）: ${targetNames.join('・')}`
+                : '未選択'}
+              onOpen={() => {
+                setPendingIds([...targetIds]);
+                setOpenField('targets');
+              }}
+            />
+          </div>
+          <TableNote>
+            ※保存すると対象頒布物へ{paymentRestrictionLabel(kind)}が一括適用されます。
+            頒布物の編集画面から個別に変更もできます。
+          </TableNote>
+        </div>
+      </ScreenBody>
+      <ConfirmGuide action="保存" />
+      <ScreenActions>
+        <Button onClick={props.onClose}>戻る</Button>
+        <Button
+          variant="contained"
+          className={valid ? 'tbtn-set-blink' : undefined}
+          disabled={!valid}
+          onClick={() => props.onSave(
+            {
+              id: props.initial?.id ?? newId(),
+              name: name.trim(),
+              price: 0,
+              stock: null,
+              recipient: props.actor,
+              kind: 'payment-restriction',
+              paymentRestriction: kind,
+              restrictionItemIds: targetIds,
+              archived: props.initial?.archived ?? false,
+              updatedAt: Date.now(),
+              updatedBy: props.actor,
+            },
+            targetIds,
+            kind,
+          )}
+        >
+          保存
+        </Button>
+      </ScreenActions>
+      {openField === 'kind' && (
+        <SettingScreen
+          code="C07AJ"
+          title="支払い制限種別設定"
+          onClose={() => setOpenField(null)}
+          onSet={() => setKind(pendingKind)}
+        >
+          <div className="tsetting-table-wrap">
+            <div className="tsetting-table">
+              {([
+                { value: 'no-square' as const, label: 'Square不可（現金のみ）' },
+                { value: 'no-cash' as const, label: '現金不可（Squareのみ）' },
+              ]).map((o) => (
+                <div className="tsetting-row" key={o.value}>
+                  <div className="tsetting-btncell">
+                    <Button
+                      className={pendingKind === o.value
+                        ? 'tsetting-label tbtn-immediate tbtn-selected'
+                        : 'tsetting-label tbtn-immediate'}
+                      aria-pressed={pendingKind === o.value}
+                      aria-label={`${o.label}を選択`}
+                      onClick={() => setPendingKind(o.value)}
+                    >
+                      選択
+                    </Button>
+                  </div>
+                  <div className="tsetting-value">
+                    <div className={pendingKind === o.value
+                      ? 'tsetting-value-inner tdiscount-target-value-selected'
+                      : 'tsetting-value-inner'}>
+                      <span className="tsetting-value-text">{o.label}</span>
+                      <span className="tdiscount-target-state">
+                        {pendingKind === o.value ? '対象' : '対象外'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </SettingScreen>
+      )}
+      {openField === 'targets' && (
+        <SettingScreen
+          code="C07AJ"
+          title="支払い制限対象設定"
+          note={pendingNote}
+          setDisabled={pendingIds.length === 0}
+          actionsLeft={<PageNav pager={pager} />}
+          onClose={() => setOpenField(null)}
+          onSet={() => setTargetIds(pendingIds)}
+        >
+          <div className="tsetting-table-wrap" ref={pager.ref} style={{ overflow: 'hidden', flex: 1, minHeight: 0 }}>
+            <div className="tsetting-table">
+              {candidates.slice(pager.start, pager.end).map((item) => {
+                const selected = pendingIds.includes(item.id);
+                return (
+                  <div className="tsetting-row" key={item.id}>
+                    <div className="tsetting-btncell">
+                      <Button
+                        className={selected ? 'tsetting-label tbtn-immediate tbtn-selected' : 'tsetting-label tbtn-immediate'}
+                        aria-pressed={selected}
+                        aria-label={`${item.name}を対象に選択`}
+                        onClick={() => setPendingIds((prev) =>
+                          selected ? prev.filter((id) => id !== item.id) : [...prev, item.id],
+                        )}
+                      >
+                        選択
+                      </Button>
+                    </div>
+                    <div className="tsetting-value">
+                      <div className={selected ? 'tsetting-value-inner tdiscount-target-value-selected' : 'tsetting-value-inner'}>
+                        <span className="tsetting-value-text">
+                          {item.name}{item.archived ? '（アーカイブ済み）' : ''}（{yen(item.price)}）
+                          {item.paymentRestriction ? `・現在${paymentRestrictionLabel(item.paymentRestriction)}` : ''}
                         </span>
                         <span className="tdiscount-target-state">
                           {selected ? '対象' : '対象外'}
@@ -1912,8 +2241,10 @@ function DiscountScreen(props: {
 
 /**
  * 会計方式選択画面（C01AC、矢切モードのみ）。
- * 会計確認「次へ」→ここで現金/Squareを選ぶ。カート明細・合計を表示する。
- * 現金→金種入力 C01AA、Square→C01AD。「戻る」は会計確認へ戻る。
+ * 会計確認「次へ」→ここで現金/Square/一部Squareを選ぶ。カート明細・合計を表示する。
+ * 現金→金種入力 C01AA、Square→C01AD、一部Square→Square額入力 C01AH。
+ * 支払い制限（Square不可・現金不可）で選べない方式は無効化する。
+ * 「戻る」は会計確認へ戻る。
  */
 function PaymentMethodScreen(props: {
   lines: SaleLine[];
@@ -1922,14 +2253,18 @@ function PaymentMethodScreen(props: {
   subtotal: number;
   discounts: SaleDiscount[];
   count: number;
+  /** Square額の許容範囲（支払い制限・値引き後で計算） */
+  squareMin: number;
+  squareMax: number;
   onClose: () => void;
-  onSelect: (method: 'cash' | 'square') => void;
+  onSelect: (method: 'cash' | 'square' | 'mixed') => void;
 }) {
-  const [method, setMethod] = useState<'cash' | 'square' | null>(null);
+  const [method, setMethod] = useState<'cash' | 'square' | 'mixed' | null>(null);
   const pager = usePager(props.lines.length, 52, { reservedHeight: 190 });
   return (
     <FullScreen code="C01AC" title="会計方式選択" trackDirty={false} onClose={props.onClose}>
       <ScreenBody>
+        <div className="tmethod-layout">
         <div className="ttable-wrap tconfirm-wrap" ref={pager.ref}>
           <table className="ttable tconfirm-table">
             <thead>
@@ -1947,6 +2282,7 @@ function PaymentMethodScreen(props: {
                     <span className="tcart-name">{l.name}</span>
                     <span className="tcart-recipient">
                       受取: {(l.recipients ?? [l.recipient]).join('・')}
+                      {l.paymentRestriction ? `・${paymentRestrictionLabel(l.paymentRestriction)}` : ''}
                     </span>
                   </td>
                   <td className="num">{yen(l.price)}</td>
@@ -1980,25 +2316,42 @@ function PaymentMethodScreen(props: {
             </tbody>
           </table>
         </div>
+        {(props.squareMin > 0 || props.squareMax < props.total) && (
+          <ScreenNote>
+            支払い制限によりSquare額は {yen(props.squareMin)}〜{yen(props.squareMax)} の範囲です。
+          </ScreenNote>
+        )}
         <Grid container spacing={1} className="tsquare-method-grid">
           {([
-            { value: 'cash' as const, label: '現金', sub: '受け取った金種を入力' },
-            { value: 'square' as const, label: 'Square', sub: 'カード・電子マネー・QR' },
+            {
+              value: 'cash' as const, label: '現金', sub: '受け取った金種を入力',
+              disabled: props.squareMin > 0,
+            },
+            {
+              value: 'mixed' as const, label: '一部Square', sub: 'Square額を任意入力',
+              disabled: props.squareMin >= props.squareMax,
+            },
+            {
+              value: 'square' as const, label: 'Square', sub: 'カード・電子マネー・QR',
+              disabled: props.squareMax < props.total,
+            },
           ]).map((o) => (
-            <Grid key={o.value} size={{ xs: 6 }}>
+            <Grid key={o.value} size={{ xs: 4 }}>
               <Button
                 className={method === o.value
                   ? 'tchoice-btn tbtn-immediate tbtn-selected'
                   : 'tchoice-btn tbtn-immediate'}
                 aria-pressed={method === o.value}
+                disabled={o.disabled}
                 onClick={() => setMethod(method === o.value ? null : o.value)}
               >
                 <span>{o.label}</span>
-                <span className="tchoice-sub">{o.sub}</span>
+                <span className="tchoice-sub">{o.disabled ? '選択できません' : o.sub}</span>
               </Button>
             </Grid>
           ))}
         </Grid>
+        </div>
       </ScreenBody>
       <ConfirmGuide verb="選択後" action="次へ" />
       <ScreenActions className="toperation-compact">
@@ -2019,13 +2372,130 @@ function PaymentMethodScreen(props: {
 }
 
 /**
+ * Square額入力画面（C01AH、一部Square）。Squareで決済する額を任意入力する。
+ * 制約: 現金不可合計（下限）以上、Square不可を除く合計（上限）以下。
+ * 残りは現金で受け取る。テンキーは値引き入力と同じ共通TenKey。
+ */
+function SquareAmountScreen(props: {
+  /** 合計（値引き後） */
+  total: number;
+  min: number;
+  max: number;
+  initial: number;
+  onClose: () => void;
+  onSet: (amount: number) => void;
+}) {
+  const [amount, setAmount] = useState(props.initial);
+  const freshRef = useRef(true);
+  const valid = amount >= props.min && amount <= props.max;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        const fresh = freshRef.current; freshRef.current = false;
+        setAmount((v) => keypadNextValue(v, e.key, fresh) ?? v);
+      } else if (e.key === 'Backspace') {
+        freshRef.current = false;
+        setAmount((v) => Math.trunc(v / 10));
+      } else if (e.key === 'Enter' && valid) {
+        props.onSet(amount);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amount, valid]);
+  return (
+    <FullScreen
+      code="C01AH" title="Square額入力" trackDirty={false} onClose={props.onClose}
+    >
+      <ScreenBody>
+        <div className="tdiscount-layout">
+          <div className="tsetting-table-wrap">
+            <div className="tsetting-table">
+              <div className="tsetting-row">
+                <div className="tsetting-btncell">
+                  <span className="tsetting-label-static">合計</span>
+                </div>
+                <div className="tsetting-value">
+                  <div className="tsetting-value-inner">
+                    <span className="tsetting-value-text">{yen(props.total)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="tsetting-row">
+                <div className="tsetting-btncell">
+                  <span className="tsetting-label-static">Square額</span>
+                </div>
+                <div className="tsetting-value">
+                  <div className="tsetting-value-inner tdiscount-amount-value">
+                    <span className="tsetting-value-text">{yen(amount)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="tsetting-row">
+                <div className="tsetting-btncell">
+                  <span className="tsetting-label-static">現金分</span>
+                </div>
+                <div className="tsetting-value">
+                  <div className="tsetting-value-inner">
+                    <span className="tsetting-value-text">{yen(props.total - amount)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <TenKey
+            ariaLabel="Square額テンキー"
+            onDigit={(d) => {
+              const fresh = freshRef.current; freshRef.current = false;
+              setAmount((v) => keypadNextValue(v, d, fresh) ?? v);
+            }}
+            onClear={() => { freshRef.current = false; setAmount(0); }}
+            onConfirm={() => { if (valid) props.onSet(amount); }}
+            confirmDisabled={!valid}
+          />
+        </div>
+      </ScreenBody>
+      <div className="tmsg-slot">
+        <ConfirmGuide action="確定" />
+        {!valid ? (
+          <Alert severity="error">
+            Square額は {yen(props.min)}〜{yen(props.max)} の範囲で入力してください
+            {amount < props.min ? '（現金不可の頒布物があります）' : '（Square不可の頒布物があります）'}
+          </Alert>
+        ) : (
+          <ScreenNote>
+            Squareで {yen(amount)} を決済し、残り {yen(props.total - amount)} を現金で受け取ります。
+          </ScreenNote>
+        )}
+      </div>
+      <ScreenActions>
+        <Button onClick={props.onClose}>戻る</Button>
+        <Box sx={{ flex: 1 }} />
+        <Button
+          variant="contained"
+          className={valid ? 'tbtn-set-blink' : undefined}
+          disabled={!valid}
+          onClick={() => props.onSet(amount)}
+        >
+          確定
+        </Button>
+      </ScreenActions>
+    </FullScreen>
+  );
+}
+
+/**
  * Square決済画面（C01AD、矢切モードのみ）。
  * Square POSレジアプリへ金額を渡して遷移する（Point of Sale APIモバイルWeb方式）。
  * 支払手段（カード・電子マネー／QR）は両方指定し、Squareアプリ側で客が選ぶ。
  * client_idは端末ごとに設定・保存。未設定でも手動記録で運用できる。
  */
 function SquareScreen(props: {
+  /** Squareで決済する額（一部Squareでは合計の一部） */
   total: number;
+  /** 合計（値引き後）。一部Squareのとき total と異なる */
+  payableTotal?: number;
   count: number;
   error: string;
   onClose: () => void;
@@ -2057,7 +2527,10 @@ function SquareScreen(props: {
           <div className="ttable-wrap">
             <table className="ttable tpeer-status">
               <tbody>
-                <tr><th>合計</th><td className="num">{yen(props.total)}（{props.count}点）</td></tr>
+                <tr><th>Square決済額</th><td className="num">{yen(props.total)}（{props.count}点）</td></tr>
+                {props.payableTotal !== undefined && props.payableTotal > props.total && (
+                  <tr><th>現金残り</th><td className="num">{yen(props.payableTotal - props.total)}（決済後に現金で受け取ります）</td></tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -2088,7 +2561,11 @@ function SquareScreen(props: {
             className="tcheckout-total"
             aria-label={`合計 ${yen(props.total)} ${props.count}点`}
           >
-            <span>合計（{props.count}点）</span>
+            <span>
+              {props.payableTotal !== undefined && props.payableTotal > props.total
+                ? `Square決済額（合計 ${yen(props.payableTotal)}・現金残り ${yen(props.payableTotal - props.total)}）`
+                : `合計（${props.count}点）`}
+            </span>
             <span className="tcheckout-total-amount">{yen(props.total)}</span>
           </div>
           <div className="tsetting-table">
@@ -2195,8 +2672,13 @@ function SquareDoneScreen(props: {
 
 function CheckoutScreen(props: {
   lines: SaleLine[];
-  /** 値引き後の支払金額 */
+  /** 現金で受け取る額（一部Squareでは合計−Square額） */
   total: number;
+  /** 合計（値引き後）。未設定は total と同じ */
+  saleTotal?: number;
+  /** Square決済済み額（一部Square。0・未設定は全額現金） */
+  squareAmount?: number;
+  squareTransactionId?: string;
   /** 適用した値引き（入力額・実差引額つき） */
   discounts: SaleDiscount[];
   drawer: Counts;
@@ -2242,13 +2724,14 @@ function CheckoutScreen(props: {
       setConfirmWarning('change');
       return;
     }
+    const squareAmount = props.squareAmount ?? 0;
     const sale: LedgerEntry = {
       id: newId(),
       type: 'sale',
       createdAt: Date.now(),
       actor: props.actor,
       items: props.lines,
-      total: props.total,
+      total: props.saleTotal ?? props.total,
       ...(props.discounts.length > 0
         ? {
             discount: props.discounts.reduce((s, d) => s + d.amount, 0),
@@ -2257,7 +2740,11 @@ function CheckoutScreen(props: {
         : {}),
       received: normalizeCounts(received),
       change: normalizeCounts(actualChange),
-      paymentMethod: 'cash',
+      paymentMethod: squareAmount > 0 ? 'mixed' : 'cash',
+      ...(squareAmount > 0 ? { squareAmount } : {}),
+      ...(props.squareTransactionId
+        ? { squareTransactionId: props.squareTransactionId }
+        : {}),
     };
     const adjust: LedgerEntry | null =
       diff !== 0
@@ -2287,7 +2774,11 @@ function CheckoutScreen(props: {
       <ScreenBody>
         <div className="tcheckout-layout">
           <div className="tcheckout-total" aria-label={`合計 ${yen(props.total)} ${count}点`}>
-            <span>合計（{count}点）</span>
+            <span>
+              {(props.squareAmount ?? 0) > 0
+                ? `現金分（合計 ${yen(props.saleTotal ?? props.total)}・Square済み ${yen(props.squareAmount ?? 0)}）`
+                : `合計（${count}点）`}
+            </span>
             <span className="tcheckout-total-amount">{yen(props.total)}</span>
           </div>
           <div className="tcheckout-received">
@@ -3015,6 +3506,8 @@ function ItemScreen(props: {
   initialKind?: 'set';
   /** 構成品候補を含む全頒布物 */
   items: Item[];
+  /** 支払い制限の選択行を出すか（Squareを使う矢切モードのみ） */
+  showPaymentRestriction?: boolean;
   onClose: () => void;
   onSave: (item: Item) => void;
 }) {
@@ -3047,8 +3540,12 @@ function ItemScreen(props: {
     axis2: props.initial?.variationAxis2 ?? '',
   });
   const [pendingVariation, setPendingVariation] = useState(variation);
+  const [paymentRestriction, setPaymentRestriction] =
+    useState<PaymentRestriction | undefined>(props.initial?.paymentRestriction);
+  const [pendingRestriction, setPendingRestriction] =
+    useState<PaymentRestriction | undefined>(undefined);
   const [openField, setOpenField] = useState<
-    null | 'name' | 'stock' | 'components' | 'variation'
+    null | 'name' | 'stock' | 'components' | 'variation' | 'restriction'
   >(null);
   const [pendingName, setPendingName] = useState('');
   const [pendingStock, setPendingStock] = useState(0);
@@ -3229,6 +3726,17 @@ function ItemScreen(props: {
               setOpenField('variation');
             }}
           />
+          {props.showPaymentRestriction && (
+            <SettingRow
+              separator
+              label="支払い制限"
+              value={paymentRestrictionLabel(paymentRestriction)}
+              onOpen={() => {
+                setPendingRestriction(paymentRestriction);
+                setOpenField('restriction');
+              }}
+            />
+          )}
           <UserMultiSelect
             users={props.users} values={recipients} onChange={setRecipients}
             label={isSet ? 'セット受取人（構成品価格が全て0円の場合）' : '売上を受け取る人'}
@@ -3277,6 +3785,7 @@ function ItemScreen(props: {
                     variationAxis2: variation.axis2.trim() || undefined,
                   }
                 : {}),
+              ...(paymentRestriction ? { paymentRestriction } : {}),
               archived: props.initial?.archived ?? false,
               updatedAt: Date.now(),
               updatedBy: props.actor,
@@ -3286,6 +3795,50 @@ function ItemScreen(props: {
           保存
         </Button>
       </ScreenActions>
+      {openField === 'restriction' && (
+        <SettingScreen
+          code="C07AB"
+          title="支払い制限設定"
+          note="Square不可は現金のみ、現金不可はSquareのみで支払う頒布物です。一部Square会計ではSquare額の範囲がこの制限で決まります。"
+          onClose={() => setOpenField(null)}
+          onSet={() => setPaymentRestriction(pendingRestriction)}
+        >
+          <div className="tsetting-table-wrap">
+            <div className="tsetting-table">
+              {([
+                { value: undefined, label: '制限なし' },
+                { value: 'no-square' as const, label: 'Square不可（現金のみ）' },
+                { value: 'no-cash' as const, label: '現金不可（Squareのみ）' },
+              ]).map((o) => (
+                <div className="tsetting-row" key={o.label}>
+                  <div className="tsetting-btncell">
+                    <Button
+                      className={pendingRestriction === o.value
+                        ? 'tsetting-label tbtn-immediate tbtn-selected'
+                        : 'tsetting-label tbtn-immediate'}
+                      aria-pressed={pendingRestriction === o.value}
+                      aria-label={`${o.label}を選択`}
+                      onClick={() => setPendingRestriction(o.value)}
+                    >
+                      選択
+                    </Button>
+                  </div>
+                  <div className="tsetting-value">
+                    <div className={pendingRestriction === o.value
+                      ? 'tsetting-value-inner tdiscount-target-value-selected'
+                      : 'tsetting-value-inner'}>
+                      <span className="tsetting-value-text">{o.label}</span>
+                      <span className="tdiscount-target-state">
+                        {pendingRestriction === o.value ? '対象' : '対象外'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </SettingScreen>
+      )}
       {openField === 'name' && (
         <SettingScreen
           code="C07AB"
@@ -4035,7 +4588,7 @@ function PeerScreen(props: { origin: PeerOrigin; onClose: () => void; onNotice: 
 // ---------------- 本体 ----------------
 
 type SetupStep = 'mode' | 'user' | 'event' | null;
-type TabId = 'menu' | 'register' | 'items' | 'discounts' | 'cash' | 'history' | 'summary';
+type TabId = 'menu' | 'register' | 'items' | 'discounts' | 'restrictions' | 'cash' | 'history' | 'summary';
 
 export default function App() {
   useStoreTick();
@@ -4094,8 +4647,14 @@ export default function App() {
   const [discountSelectOpen, setDiscountSelectOpen] = useState(false);
   const [discountEditDef, setDiscountEditDef] = useState<Item | null>(null);
   const [discountDefScreen, setDiscountDefScreen] = useState<Item | 'new' | null>(null);
+  const [restrictionDefScreen, setRestrictionDefScreen] = useState<Item | 'new' | null>(null);
   // 会計方式選択（C01AC）・Square決済（C01AD）。矢切モードのみ
   const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
+  // 一部Square: Square額入力（C01AH）と決済するSquare額
+  const [squareAmountOpen, setSquareAmountOpen] = useState(false);
+  const [squareCharge, setSquareCharge] = useState(0);
+  // Square決済済みで現金残りの会計待ち（一部Square）
+  const [squarePaid, setSquarePaid] = useState<SquarePaid | null>(null);
   const [squareOpen, setSquareOpen] = useState(false);
   const [squareError, setSquareError] = useState('');
   const [squareDone, setSquareDone] = useState<{
@@ -4132,6 +4691,7 @@ export default function App() {
   } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [showArchivedDiscounts, setShowArchivedDiscounts] = useState(false);
+  const [showArchivedRestrictions, setShowArchivedRestrictions] = useState(false);
   // 端末連携の入口（初期選択／メニュー）。nullで閉じている。
   // コミケ版は親機専用で、初期選択からでも親機にできる
   // （正のデータは選択中のモードによらずコミケ版全体のため）。
@@ -4192,6 +4752,47 @@ export default function App() {
         setNotice('Square決済が完了しましたが、デモ会計のため記録しませんでした');
         return;
       }
+      const charge = pending.squareAmount ?? pending.total;
+      if (charge < pending.total) {
+        // 一部Square: まだ売上記録せず、決済済みマーカーを残して
+        // 現金残りの金種入力へ進む（記録は現金確定時に1件で）
+        const paid: SquarePaid = {
+          pendingId: pending.id,
+          mode: pending.mode,
+          eventId: pending.eventId,
+          user: pending.user,
+          lines: pending.lines,
+          total: pending.total,
+          squareAmount: charge,
+          ...(pending.discount ? { discount: pending.discount } : {}),
+          ...(pending.discounts ? { discounts: pending.discounts } : {}),
+          ...(result.transactionId ? { transactionId: result.transactionId } : {}),
+          createdAt: Date.now(),
+          ...(pending.demo ? { demo: true } : {}),
+        };
+        saveSquarePaid(paid);
+        clearSquarePending();
+        setSelection({ mode: pending.mode, user: pending.user, eventId: pending.eventId });
+        setTab('register');
+        if (sameTab) {
+          const restored: Record<string, number> = {};
+          for (const l of pending.lines) restored[l.itemId] = (restored[l.itemId] ?? 0) + l.qty;
+          setCart(restored);
+          setAppliedDiscounts((pending.discounts ?? []).map((d) => ({ ...d })));
+          setSquarePaid(paid);
+          setCheckoutOpen(true);
+          setNotice(`Square決済済み（${yen(charge)}）。残り ${yen(pending.total - charge)} を現金で受け取ってください`);
+        } else {
+          // 別タブ: 元タブがマーカーを読んで現金残りへ進む
+          setSquareDone({
+            total: charge,
+            transactionId: result.transactionId,
+            otherTab: true,
+          });
+          setNotice(`Square決済が完了しました（${yen(charge)}）。元のタブで現金残りの会計を続けてください`);
+        }
+        return;
+      }
       if (!isTransactionProcessed(result.transactionId)) {
         writeEntry(
           pending.eventId,
@@ -4221,6 +4822,8 @@ export default function App() {
       setSquareError(
         `Square決済が完了しませんでした${result.errorCode ? `（${result.errorCode}）` : ''}。カートは保持しています。`,
       );
+      setSquareCharge(pending.squareAmount ?? pending.total);
+      setAppliedDiscounts((pending.discounts ?? []).map((d) => ({ ...d })));
       setSquareOpen(true);
       requestErrorBeep();
     }
@@ -4237,13 +4840,22 @@ export default function App() {
       if (!squareOpen && !paymentMethodOpen && !confirmOpen) return;
       squareLaunchedRef.current = null;
       clearSquareLaunchMark();
-      setCart({});
-        setAppliedDiscounts([]);
       setSquareOpen(false);
       setPaymentMethodOpen(false);
       setConfirmOpen(false);
       setSquareError('');
       setTab('register');
+      const paid = loadSquarePaid();
+      if (paid && paid.pendingId === launched.id && paid.squareAmount < paid.total) {
+        // 一部Square: 現金残りの金種入力へ進む（カート・値引きは保持）
+        setSquarePaid(paid);
+        setCheckoutOpen(true);
+        if (soundOn) confirmBeep();
+        setNotice(`Square決済済み（${yen(paid.squareAmount)}）。残り ${yen(paid.total - paid.squareAmount)} を現金で受け取ってください`);
+        return;
+      }
+      setCart({});
+        setAppliedDiscounts([]);
       setSquareDone({ total: launched.total });
       if (soundOn) confirmBeep();
       setNotice(`Square決済を記録しました（${yen(launched.total)}）`);
@@ -4374,7 +4986,7 @@ export default function App() {
   const currentEvent = eventsState.events.find((e) => e.id === eventId) ?? null;
   const eventData = eventId
     ? getEventData(eventId, mode ?? undefined)
-    : { items: [], discounts: [], entries: [], loaded: false };
+    : { items: [], discounts: [], paymentRestrictions: [], entries: [], loaded: false };
   // 他モードのイベント別配分（未受け渡し残高の可視化用）
   const otherModeAggregates = otherModes.map((m) => {
     const savedNames = usersByMode[m].users.map((u) => u.name);
@@ -4488,6 +5100,10 @@ export default function App() {
     eventData.discounts.filter((i) => showArchivedDiscounts || !i.archived).length,
     64,
   );
+  const restrictionsPager = usePager(
+    eventData.paymentRestrictions.filter((i) => showArchivedRestrictions || !i.archived).length,
+    64,
+  );
   const historyPager = usePager(eventData.entries.length, 64); // 実測域は見出し行の下
   const cashPager = usePager(users.length, 64, { reservedHeight: 26 });
   // 集計はセクション単位ページング（高さ測定用にダミーcountで使う）
@@ -4532,6 +5148,8 @@ export default function App() {
     ...d, applied: discountAppliedAmounts[i] ?? 0,
   }));
   const payableTotal = Math.max(0, cartTotal - discountAppliedTotal);
+  // Square額の許容範囲（支払い制限・値引き後）
+  const squareBounds = squarePaymentBounds(cartLines, discountSnapshot);
 
   const setCartQty = (itemId: string, qty: number) => {
     const next = { ...cart };
@@ -4680,6 +5298,21 @@ export default function App() {
           updatedAt: Date.now(), updatedBy: creator,
         }, mode);
       }
+      // 支払い制限登録もコピーし、対象IDを新しい頒布物IDへ付け替える
+      // （品目側フラグは品目コピーで一緒に移る）
+      for (const def of getEventData(copyFromId, mode).paymentRestrictions) {
+        if (def.archived) continue;
+        const targetIds = (def.restrictionItemIds ?? [])
+          .filter((id) => idMap.has(id))
+          .map((id) => idMap.get(id)!);
+        if (targetIds.length === 0) continue;
+        writeItem(ev.id, {
+          ...def,
+          id: newId(),
+          restrictionItemIds: targetIds,
+          updatedAt: Date.now(), updatedBy: creator,
+        }, mode);
+      }
       // 値引き登録もコピーし、適用対象IDを新しい頒布物IDへ付け替える
       for (const def of getEventData(copyFromId, mode).discounts) {
         if (def.archived) continue;
@@ -4734,7 +5367,7 @@ export default function App() {
   // 可能: レジ打ち・履歴閲覧・端末連携・イベント選択・集計閲覧。
   useEffect(() => {
     if (!isGuest) return;
-    if (tab === 'items' || tab === 'discounts' || tab === 'cash') setTab('menu');
+    if (tab === 'items' || tab === 'discounts' || tab === 'restrictions' || tab === 'cash') setTab('menu');
     setReserveOpen(false); setWithdrawOpen(false); setAdjustOpen(false);
     setTransferOpen(false); setSettlementPay(null); setItemScreen(null); setDiscountDefScreen(null);
     setEventScreenOpen(false); setCancelTarget(null);
@@ -4894,6 +5527,9 @@ export default function App() {
   // ---------- メイン画面 ----------
   const visibleItems = eventData.items.filter((i) => showArchived || !i.archived);
   const visibleDiscounts = eventData.discounts.filter((i) => showArchivedDiscounts || !i.archived);
+  const visibleRestrictions = eventData.paymentRestrictions.filter(
+    (i) => showArchivedRestrictions || !i.archived,
+  );
   const pending = pendingCount();
   const online = isConnected();
 
@@ -5188,6 +5824,11 @@ export default function App() {
               { label: 'レジ', onClick: () => setTab('register') },
               { label: '頒布物', guestHidden: true, onClick: () => setTab('items') },
               { label: '値引き', guestHidden: true, onClick: () => setTab('discounts') },
+              {
+                label: '支払い制限', guestHidden: true,
+                hidden: !(mode && usesSquare(mode)),
+                onClick: () => setTab('restrictions'),
+              },
               { label: 'レジ金', guestHidden: true, onClick: () => setTab('cash') },
               { label: '履歴', onClick: () => setTab('history') },
               { label: '集計・精算', onClick: () => { summaryPagerRaw.setPage(0); setTab('summary'); } },
@@ -5203,15 +5844,15 @@ export default function App() {
                 guestHidden: true,
                 onClick: () => { resetDemo(); setCart({}); setAppliedDiscounts([]); setNotice('デモデータを初期化しました'); },
               }] : []),
-            ] as { label: string; danger?: boolean; guestHidden?: boolean; onClick: () => void }[]).map((item) => (
+            ] as { label: string; danger?: boolean; guestHidden?: boolean; hidden?: boolean; onClick: () => void }[]).map((item) => (
               <Grid key={item.label} size={{ xs: 6, md: 4 }}>
                 <Button
                   fullWidth
                   color={item.danger ? 'error' : undefined}
                   onClick={() => blinkThen(item.onClick)}
-                  aria-hidden={isGuest && item.guestHidden ? true : undefined}
-                  disabled={isGuest && item.guestHidden}
-                  className={`tmenu-btn${isGuest && item.guestHidden ? ' tguest-hidden' : ''}`}
+                  aria-hidden={(isGuest && item.guestHidden) || item.hidden ? true : undefined}
+                  disabled={(isGuest && item.guestHidden) || item.hidden}
+                  className={`tmenu-btn${(isGuest && item.guestHidden) || item.hidden ? ' tguest-hidden' : ''}`}
                 >
                   {item.label}
                 </Button>
@@ -5444,6 +6085,71 @@ export default function App() {
               <ToggleButton checked={showArchivedDiscounts} label={showArchivedDiscounts ? 'アーカイブ済み表示中' : 'アーカイブ済みも表示'} onChange={setShowArchivedDiscounts} />
               <Button variant="contained" className={visibleDiscounts.length === 0 ? 'tbtn-set-blink' : undefined} onClick={() => setDiscountDefScreen('new')}>
                 ＋ 値引きを登録
+              </Button>
+            </Box>
+          </Stack>
+        )}
+
+        {tab === 'restrictions' && (
+          <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
+            <Paper variant="outlined" sx={{ overflow: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className="tlist-head"><span style={{ flex: 1 }}>支払い制限</span><span>操作</span></div>
+            <Box ref={restrictionsPager.ref} className="tpaged-list">
+            <List className="trows-64">
+              {visibleRestrictions.length === 0 && (
+                <ListItem><ListItemText primary="支払い制限未登録　下のボタンから登録してください" /></ListItem>
+              )}
+              {visibleRestrictions.slice(restrictionsPager.start, restrictionsPager.end).map((item) => (
+                <ListItem
+                  key={item.id}
+                  divider
+                  secondaryAction={
+                    <Stack direction="row">
+                      <IconButton transition className="tedit-btn" aria-label={`${item.name}を編集`} onClick={() => setRestrictionDefScreen(item)}><EditIcon /></IconButton>
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          if (!eventId || !user) return;
+                          const archiving = !item.archived;
+                          writeItem(eventId, {
+                            ...item, archived: archiving,
+                            updatedAt: Date.now(), updatedBy: user,
+                          }, mode ?? undefined);
+                          if (archiving) {
+                            // アーカイブ時は対象品目の同じ種別の制限を解除する
+                            for (const targetId of item.restrictionItemIds ?? []) {
+                              const target = eventData.items.find((i) => i.id === targetId);
+                              if (target && target.paymentRestriction === item.paymentRestriction) {
+                                const { paymentRestriction: _removed, ...rest } = target;
+                                writeItem(eventId, {
+                                  ...rest, updatedAt: Date.now(), updatedBy: user,
+                                }, mode ?? undefined);
+                              }
+                            }
+                          }
+                          setNotice(archiving ? 'アーカイブしました（対象の制限も解除）' : 'アーカイブを解除しました');
+                        }}
+                      >
+                        {item.archived ? '解除' : 'アーカイブ'}
+                      </Button>
+                    </Stack>
+                  }
+                >
+                  <ListItemText
+                    primary={`${item.name}${item.archived ? '（アーカイブ済み）' : ''}`}
+                    secondary={`${paymentRestrictionLabel(item.paymentRestriction)}・対象 ${(item.restrictionItemIds ?? []).map((id) => eventData.items.find((i) => i.id === id)?.name ?? '（不明）').join('・') || 'なし'}`}
+                  />
+                </ListItem>
+              ))}
+            </List>
+            </Box>
+            </Paper>
+            <Box className="toperation-row toperation-compact titems-actions">
+              <PageNav pager={restrictionsPager} />
+              <Box sx={{ flex: 1 }} />
+              <ToggleButton checked={showArchivedRestrictions} label={showArchivedRestrictions ? 'アーカイブ済み表示中' : 'アーカイブ済みも表示'} onChange={setShowArchivedRestrictions} />
+              <Button variant="contained" className={visibleRestrictions.length === 0 ? 'tbtn-set-blink' : undefined} onClick={() => setRestrictionDefScreen('new')}>
+                ＋ 支払い制限を登録
               </Button>
             </Box>
           </Stack>
@@ -5846,8 +6552,8 @@ export default function App() {
 
   const subScreenOpen = Boolean(
     lockTarget ||
-    checkoutOpen || confirmOpen || paymentMethodOpen || squareOpen || squareDone || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
-    settlementPay || variationGroup || (qtyTargetId && !confirmOpen) || itemScreen || discountDefScreen || eventScreenOpen || cancelTarget ||
+    checkoutOpen || confirmOpen || paymentMethodOpen || squareAmountOpen || squareOpen || squareDone || changeResult || reserveOpen || withdrawOpen || adjustOpen || transferOpen ||
+    settlementPay || variationGroup || (qtyTargetId && !confirmOpen) || itemScreen || discountDefScreen || restrictionDefScreen || eventScreenOpen || cancelTarget ||
     userNameScreen || userManageOpen || peerOpen,
   );
   const renderSubScreen = () => (
@@ -5884,7 +6590,12 @@ export default function App() {
       cart={cart}
       remainingOf={(item) => remainingStock(item, agg, eventData.items)}
       onClose={() => setVariationGroup(null)}
-      onSelect={(item) => { setVariationGroup(null); setQtyTargetId(item.id); }}
+      onApply={(items) => {
+        setCart(addVariationSelection(cart, items));
+        setVariationGroup(null);
+        if (items.length > 0) setNotice(`${variationGroup} ${items.length}点をカートへ登録しました`);
+      }}
+      onRemoveFromCart={(item) => setCartQty(item.id, 0)}
     />
   )}
   {!confirmOpen && variationGroup === null && qtyScreenNode}
@@ -5967,14 +6678,43 @@ export default function App() {
       subtotal={cartTotal}
       discounts={discountSnapshot}
       count={cartCount}
+      squareMin={squareBounds.min}
+      squareMax={squareBounds.max}
       onClose={() => {
         setPaymentMethodOpen(false);
         setConfirmOpen(true);
       }}
       onSelect={(method) => {
         setPaymentMethodOpen(false);
-        if (method === 'cash') setCheckoutOpen(true);
-        else {
+        if (method === 'cash') {
+          setSquareCharge(0);
+          setCheckoutOpen(true);
+        } else if (method === 'mixed') {
+          setSquareAmountOpen(true);
+        } else {
+          setSquareCharge(payableTotal);
+          setSquareError('');
+          setSquareOpen(true);
+        }
+      }}
+    />
+  )}
+  {squareAmountOpen && user && eventId && mode && usesSquare(mode) && (
+    <SquareAmountScreen
+      total={payableTotal}
+      min={squareBounds.min}
+      max={squareBounds.max}
+      initial={Math.max(squareBounds.min, Math.min(squareBounds.max, squareCharge || squareBounds.max))}
+      onClose={() => {
+        setSquareAmountOpen(false);
+        setPaymentMethodOpen(true);
+      }}
+      onSet={(amount) => {
+        setSquareCharge(amount);
+        setSquareAmountOpen(false);
+        if (amount <= 0) {
+          setCheckoutOpen(true);
+        } else {
           setSquareError('');
           setSquareOpen(true);
         }
@@ -5983,12 +6723,15 @@ export default function App() {
   )}
   {squareOpen && user && eventId && mode && usesSquare(mode) && (
     <SquareScreen
-      total={payableTotal}
+      total={squareCharge}
+      payableTotal={payableTotal}
       count={cartCount}
       error={squareError}
       onClose={() => {
         setSquareOpen(false);
-        setPaymentMethodOpen(true);
+        // 一部SquareはSquare額入力へ、全額Squareは方式選択へ戻る
+        if (squareCharge < payableTotal) setSquareAmountOpen(true);
+        else setPaymentMethodOpen(true);
       }}
       onNotice={setNotice}
       onOpenSquare={(clientId) => {
@@ -6005,6 +6748,7 @@ export default function App() {
           user,
           lines: cartLines,
           total: payableTotal,
+          squareAmount: squareCharge,
           ...(discountSnapshot.length > 0
             ? { discount: discountInputTotal, discounts: discountSnapshot }
             : {}),
@@ -6020,7 +6764,7 @@ export default function App() {
           {
             clientId,
             callbackUrl: SQUARE_CALLBACK_URL,
-            total: payableTotal,
+            total: squareCharge,
             state: pending.id,
             notes,
           },
@@ -6035,19 +6779,44 @@ export default function App() {
           user,
           lines: cartLines,
           total: payableTotal,
+          squareAmount: squareCharge,
           ...(discountSnapshot.length > 0
             ? { discount: discountInputTotal, discounts: discountSnapshot }
             : {}),
           createdAt: Date.now(),
           ...(isDemo ? { demo: true } : {}),
         };
-        writeEntry(eventId, buildSquareSaleEntry(pending, newId()));
         clearSquarePending();
         clearSquareLaunchMark();
         squareLaunchedRef.current = null;
+        setSquareOpen(false);
+        if (squareCharge < payableTotal) {
+          // 一部Square: 現金残りの金種入力へ（記録は現金確定時に1件で）
+          const paid: SquarePaid = {
+            pendingId: pending.id,
+            mode,
+            eventId,
+            user,
+            lines: cartLines,
+            total: payableTotal,
+            squareAmount: squareCharge,
+            ...(discountSnapshot.length > 0
+              ? { discount: discountInputTotal, discounts: discountSnapshot }
+              : {}),
+            manual: true,
+            createdAt: Date.now(),
+            ...(isDemo ? { demo: true } : {}),
+          };
+          saveSquarePaid(paid);
+          setSquarePaid(paid);
+          setCheckoutOpen(true);
+          if (soundOn) confirmBeep();
+          setNotice(`Square決済済み（${yen(squareCharge)}）。残り ${yen(payableTotal - squareCharge)} を現金で受け取ってください`);
+          return;
+        }
+        writeEntry(eventId, buildSquareSaleEntry(pending, newId()));
         setCart({});
         setAppliedDiscounts([]);
-        setSquareOpen(false);
         setSquareDone({ total: payableTotal, manual: true });
         if (soundOn) confirmBeep();
         setNotice(`Square決済を記録しました（${yen(payableTotal)}）`);
@@ -6068,12 +6837,21 @@ export default function App() {
   )}
   {checkoutOpen && user && eventId && (
     <CheckoutScreen
-      lines={cartLines}
-      total={payableTotal}
-      discounts={discountSnapshot}
+      lines={squarePaid ? squarePaid.lines : cartLines}
+      total={squarePaid ? squarePaid.total - squarePaid.squareAmount : payableTotal}
+      saleTotal={squarePaid ? squarePaid.total : payableTotal}
+      squareAmount={squarePaid?.squareAmount ?? 0}
+      squareTransactionId={squarePaid?.transactionId}
+      discounts={squarePaid ? (squarePaid.discounts ?? []) : discountSnapshot}
       drawer={agg.drawer}
       actor={user}
       onClose={() => {
+        if (squarePaid) {
+          // Square決済済みのため戻れない（現金残りを確定して記録する）
+          requestErrorBeep();
+          setNotice(`Square決済済み（${yen(squarePaid.squareAmount)}）のため、現金残りを確定してください`);
+          return;
+        }
         setCheckoutOpen(false);
         // 矢切は会計方式選択へ、makuは会計確認へ戻る
         if (mode && usesSquare(mode)) setPaymentMethodOpen(true);
@@ -6082,6 +6860,12 @@ export default function App() {
       onConfirm={(sale, adjust, result) => {
         writeEntry(eventId, sale);
         if (adjust) writeEntry(eventId, adjust);
+        if (squarePaid) {
+          if (squarePaid.transactionId) markTransactionProcessed(squarePaid.transactionId);
+          clearSquarePaid();
+          setSquarePaid(null);
+          setSquareCharge(0);
+        }
         setCart({});
         setAppliedDiscounts([]);
         setCheckoutOpen(false);
@@ -6145,6 +6929,7 @@ export default function App() {
       users={recipientUsers}
       actor={user}
       items={eventData.items}
+      showPaymentRestriction={Boolean(mode && usesSquare(mode))}
       initialKind={itemScreen === 'new-set' ? 'set' : undefined}
       initial={itemScreen === 'new' || itemScreen === 'new-set' ? null : itemScreen}
       onClose={() => setItemScreen(null)}
@@ -6165,6 +6950,46 @@ export default function App() {
         writeItem(eventId, item, mode ?? undefined);
         setDiscountDefScreen(null);
         setNotice('値引きを保存しました');
+      }}
+    />
+  )}
+  {restrictionDefScreen && user && eventId && (
+    <PaymentRestrictionDefScreen
+      actor={user}
+      items={eventData.items}
+      initial={restrictionDefScreen === 'new' ? null : restrictionDefScreen}
+      onClose={() => setRestrictionDefScreen(null)}
+      onSave={(def, targetIds, kind) => {
+        const oldTargets = restrictionDefScreen === 'new'
+          ? []
+          : (restrictionDefScreen.restrictionItemIds ?? []);
+        const oldKind = restrictionDefScreen === 'new'
+          ? undefined
+          : restrictionDefScreen.paymentRestriction;
+        writeItem(eventId, def, mode ?? undefined);
+        // 対象品目へ一括適用（品目側フラグが単一の真実）
+        for (const targetId of targetIds) {
+          const target = eventData.items.find((i) => i.id === targetId);
+          if (target && target.paymentRestriction !== kind) {
+            writeItem(eventId, {
+              ...target, paymentRestriction: kind,
+              updatedAt: Date.now(), updatedBy: user,
+            }, mode ?? undefined);
+          }
+        }
+        // 対象から外れた品目は同じ種別の制限なら解除
+        for (const targetId of oldTargets) {
+          if (targetIds.includes(targetId)) continue;
+          const target = eventData.items.find((i) => i.id === targetId);
+          if (target && target.paymentRestriction === oldKind) {
+            const { paymentRestriction: _removed, ...rest } = target;
+            writeItem(eventId, {
+              ...rest, updatedAt: Date.now(), updatedBy: user,
+            }, mode ?? undefined);
+          }
+        }
+        setRestrictionDefScreen(null);
+        setNotice('支払い制限を保存しました');
       }}
     />
   )}
@@ -6353,6 +7178,7 @@ export default function App() {
         discountSelectOpen ? 'discount-select' : '',
         discountEditDef ? `discount-input-${discountEditDef.id}` : '',
         paymentMethodOpen ? 'payment-method' : '',
+        squareAmountOpen ? 'square-amount' : '',
         squareOpen ? 'square' : '',
         squareDone ? 'square-done' : '',
         changeResult ? 'change' : '',

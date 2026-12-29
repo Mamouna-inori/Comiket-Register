@@ -10,6 +10,7 @@ import {
   UserInfo,
   ALL_MODES,
   isDiscountItem,
+  isPaymentRestrictionItem,
   normalizeCounts,
   normalizeItem,
   stripUndefined,
@@ -94,12 +95,20 @@ function seedSharedItems(now: number): Record<string, Item> {
     },
     'demo-shared-2': {
       id: 'demo-shared-2', name: '矢切既刊（共有カタログ）', price: 500, stock: 20,
-      recipient: 'P', updatedAt: now, updatedBy: 'P',
+      recipient: 'P', paymentRestriction: 'no-cash',
+      updatedAt: now, updatedBy: 'P',
     },
     // 委託頒布: maku のまもうなが統括部で売る頒布物（受取人はまもうな）
     'demo-shared-3': {
       id: 'demo-shared-3', name: '委託新刊（まもうな）', price: 800, stock: 10,
-      recipient: 'まもうな', updatedAt: now, updatedBy: 'まもうな',
+      recipient: 'まもうな', paymentRestriction: 'no-square',
+      updatedAt: now, updatedBy: 'まもうな',
+    },
+    'demo-shared-restriction-1': {
+      id: 'demo-shared-restriction-1', name: '委託分は現金のみ', price: 0, stock: null,
+      recipient: 'ミチザワ', kind: 'payment-restriction',
+      paymentRestriction: 'no-square', restrictionItemIds: ['demo-shared-3'],
+      updatedAt: now, updatedBy: 'ミチザワ',
     },
   };
 }
@@ -485,6 +494,8 @@ export interface EventDataState {
   items: Item[];
   /** 値引き登録（kind='discount'。頒布物と同じ場所に保存） */
   discounts: Item[];
+  /** 支払い制限登録（kind='payment-restriction'） */
+  paymentRestrictions: Item[];
   entries: LedgerEntry[];
   loaded: boolean;
 }
@@ -534,7 +545,7 @@ export function getSharedItems(): Item[] {
   const raw = isDemo
     ? loadDemo().sharedItems
     : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
-  return Object.values(raw).map(normalizeItem).filter((i) => !isDiscountItem(i))
+  return Object.values(raw).map(normalizeItem).filter((i) => !isDiscountItem(i) && !isPaymentRestrictionItem(i))
     .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
@@ -545,6 +556,16 @@ export function getSharedDiscounts(): Item[] {
     ? loadDemo().sharedItems
     : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
   return Object.values(raw).map(normalizeItem).filter(isDiscountItem)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+}
+
+/** 共有カタログの支払い制限登録 */
+export function getSharedPaymentRestrictions(): Item[] {
+  ensureSharedItemsSubscription();
+  const raw = isDemo
+    ? loadDemo().sharedItems
+    : mergePending(sharedItemsCache, `${SHARED_ITEMS_PATH}/`);
+  return Object.values(raw).map(normalizeItem).filter(isPaymentRestrictionItem)
     .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
@@ -1044,10 +1065,12 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
 
   let items: Item[];
   let discounts: Item[];
+  let paymentRestrictions: Item[];
   if (shared) {
     const catalog = getSharedItems();
     const catalogDiscounts = getSharedDiscounts();
-    const catalogIds = new Set([...catalog, ...catalogDiscounts].map((i) => i.id));
+    const catalogRestrictions = getSharedPaymentRestrictions();
+    const catalogIds = new Set([...catalog, ...catalogDiscounts, ...catalogRestrictions].map((i) => i.id));
     const legacyOnly = Object.values(rawItems).map(normalizeItem).filter((i) => !catalogIds.has(i.id));
     // 旧形式の頒布物を共有カタログへ移行（レンダー中の書き込みを避けて遅延実行）
     for (const item of legacyOnly) {
@@ -1057,21 +1080,26 @@ export function getEventData(eventId: string, mode?: ModeId): EventDataState {
         setTimeout(() => writeSharedItem(item), 0);
       }
     }
-    items = [...catalog, ...legacyOnly.filter((i) => !isDiscountItem(i))]
+    items = [...catalog, ...legacyOnly.filter((i) => !isDiscountItem(i) && !isPaymentRestrictionItem(i))]
       .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     discounts = [...catalogDiscounts, ...legacyOnly.filter(isDiscountItem)]
       .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    paymentRestrictions = [...catalogRestrictions, ...legacyOnly.filter(isPaymentRestrictionItem)]
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   } else {
     const all = Object.values(rawItems).map(normalizeItem);
-    items = all.filter((i) => !isDiscountItem(i))
+    items = all.filter((i) => !isDiscountItem(i) && !isPaymentRestrictionItem(i))
       .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     discounts = all.filter(isDiscountItem)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    paymentRestrictions = all.filter(isPaymentRestrictionItem)
       .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   }
 
   return {
     items,
     discounts,
+    paymentRestrictions,
     entries: Object.values(rawLedger).sort((a, b) => a.createdAt - b.createdAt),
     loaded:
       isDemo ||

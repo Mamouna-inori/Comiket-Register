@@ -59,8 +59,10 @@ export interface SquarePending {
   /** 操作ユーザー（ゲスト可） */
   user: string;
   lines: SaleLine[];
-  /** 値引き後の支払金額 */
+  /** 値引き後の支払金額（合計） */
   total: number;
+  /** Squareで決済する額（一部Square。未設定の旧保留会計はtotal全額） */
+  squareAmount?: number;
   /** 入力された値引き額（換算額。小計超過もあり得る） */
   discount?: number;
   discounts?: SaleDiscount[];
@@ -130,7 +132,8 @@ export function isCancelButtonHidden(
   entry: Pick<LedgerEntry, 'paymentMethod'>,
   isGuest: boolean,
 ): boolean {
-  return isGuest || entry.paymentMethod === 'square';
+  // 一部SquareもSquare決済分を含むため取消不可（返金はSquare側）
+  return isGuest || entry.paymentMethod === 'square' || entry.paymentMethod === 'mixed';
 }
 
 export function saveSquareClientId(
@@ -174,6 +177,59 @@ export function loadSquarePending(
 export function clearSquarePending(storage: StorageLike | null = defaultStorage()): void {
   try {
     storage?.removeItem(SQUARE_PENDING_KEY);
+  } catch { /* ignore */ }
+}
+
+/** 一部Square決済済みマーカーのキー（決済後に現金残りの会計へ引き継ぐ） */
+export const SQUARE_PAID_KEY = 'comiket-register-square-paid-v1';
+
+export interface SquarePaid {
+  /** 保留会計ID */
+  pendingId: string;
+  mode: ModeId;
+  eventId: string;
+  user: string;
+  lines: SaleLine[];
+  /** 合計（値引き後） */
+  total: number;
+  /** Squareで決済済みの額 */
+  squareAmount: number;
+  discount?: number;
+  discounts?: SaleDiscount[];
+  transactionId?: string;
+  manual?: boolean;
+  createdAt: number;
+  demo?: boolean;
+}
+
+export function saveSquarePaid(
+  paid: SquarePaid,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem(SQUARE_PAID_KEY, JSON.stringify(paid));
+  } catch { /* ignore */ }
+}
+
+export function loadSquarePaid(
+  storage: StorageLike | null = defaultStorage(),
+): SquarePaid | null {
+  try {
+    const raw = storage?.getItem(SQUARE_PAID_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as SquarePaid;
+    if (!p || typeof p.pendingId !== 'string' || typeof p.eventId !== 'string' ||
+        typeof p.user !== 'string' || typeof p.total !== 'number' ||
+        typeof p.squareAmount !== 'number' || !Array.isArray(p.lines)) return null;
+    return { ...p, lines: normalizeArray<SaleLine>(p.lines) };
+  } catch {
+    return null;
+  }
+}
+
+export function clearSquarePaid(storage: StorageLike | null = defaultStorage()): void {
+  try {
+    storage?.removeItem(SQUARE_PAID_KEY);
   } catch { /* ignore */ }
 }
 
@@ -310,6 +366,7 @@ export function buildSquareSaleEntry(
   entryId: string,
   transactionId?: string,
 ): LedgerEntry {
+  const squareAmount = pending.squareAmount ?? pending.total;
   return {
     id: entryId,
     type: 'sale',
@@ -323,7 +380,8 @@ export function buildSquareSaleEntry(
       : {}),
     received: {},
     change: {},
-    paymentMethod: 'square',
+    paymentMethod: squareAmount >= pending.total ? 'square' : 'mixed',
+    ...(squareAmount < pending.total ? { squareAmount } : {}),
     ...(transactionId ? { squareTransactionId: transactionId } : {}),
   };
 }
