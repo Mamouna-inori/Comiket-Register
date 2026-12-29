@@ -1688,7 +1688,12 @@ function DiscountSelectScreen(props: {
   onSelect: (def: Item) => void;
   onRemove: (discountId: string) => void;
 }) {
-  const pager = usePager(props.defs.length, 64);
+  // 実測域はグリッド自体（height:100%で本文高さいっぱい。表示件数で
+  // 高さが決まると測るたび行数が減って1件表示に潰れる）。列数はCSSと合わせる
+  const pager = usePager(props.defs.length, 64, {
+    gap: 8,
+    columns: (w) => (w >= 900 ? Math.max(1, Math.floor((w + 8) / 308)) : w >= 600 ? 2 : 1),
+  });
   return (
     <FullScreen code="C01AE" title="値引き選択" trackDirty={false} onClose={props.onClose}>
       <ScreenBody>
@@ -2324,23 +2329,23 @@ function PaymentMethodScreen(props: {
         <Grid container spacing={1} className="tsquare-method-grid">
           {([
             {
-              value: 'cash' as const, label: '現金', sub: '受け取った金種を入力',
+              value: 'cash' as const, label: '現金', sub: '金種を入力',
               disabled: props.squareMin > 0,
             },
             {
-              value: 'mixed' as const, label: '一部Square', sub: 'Square額を任意入力',
+              value: 'mixed' as const, label: '一部Square', sub: '額を任意入力',
               disabled: props.squareMin >= props.squareMax,
             },
             {
-              value: 'square' as const, label: 'Square', sub: 'カード・電子マネー・QR',
+              value: 'square' as const, label: 'Square', sub: 'カード・電子・QR',
               disabled: props.squareMax < props.total,
             },
           ]).map((o) => (
             <Grid key={o.value} size={{ xs: 4 }}>
               <Button
                 className={method === o.value
-                  ? 'tchoice-btn tbtn-immediate tbtn-selected'
-                  : 'tchoice-btn tbtn-immediate'}
+                  ? 'tchoice-btn tmethod-btn tbtn-immediate tbtn-selected'
+                  : 'tchoice-btn tmethod-btn tbtn-immediate'}
                 aria-pressed={method === o.value}
                 disabled={o.disabled}
                 onClick={() => setMethod(method === o.value ? null : o.value)}
