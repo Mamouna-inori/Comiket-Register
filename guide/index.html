@@ -1111,8 +1111,8 @@ table.spec th { font-weight: 700; color: var(--color-brand-blue); background: #F
   <div class="device-switch-bar">
     <div class="device-switch-inner">
       <span class="device-switch-label">SCREENSHOT</span>
-      <button type="button" class="device-switch-btn" data-device-btn="tablet" aria-pressed="true">タブレット・PC（横画面）</button>
-      <button type="button" class="device-switch-btn" data-device-btn="phone" aria-pressed="false">スマホ（縦画面）</button>
+      <button type="button" class="device-switch-btn" data-device-btn="tablet" aria-pressed="true">横画面</button>
+      <button type="button" class="device-switch-btn" data-device-btn="phone" aria-pressed="false">縦画面</button>
     </div>
   </div>
 
@@ -1137,7 +1137,7 @@ table.spec th { font-weight: 700; color: var(--color-brand-blue); background: #F
         <a href="../" class="sns-link-btn" style="color: var(--color-brand-accent);"><span>▶</span> <span>コミケレジを開く</span></a>
         <a href="https://mamouna.net/" class="sns-link-btn"><span>⌂</span> <span>トップページ</span></a>
       </div>
-      <div class="note"><p class="label">画面写真について</p><p>このページの画面写真はすべてデモモードのサンプルデータです。実際の頒布物名・価格・在庫・売上とは異なります。画面写真は既定でタブレット・PCの横画面表示になっています。上の切替ボタンで、ページ内のすべての画面写真をスマホの縦画面表示に切り替えられます。</p></div>
+      <div class="note"><p class="label">画面写真について</p><p>このページの画面写真はすべてデモモードのサンプルデータです。実際の頒布物名・価格・在庫・売上とは異なります。画面写真は既定で横画面表示になっています。上の「横画面／縦画面」切替ボタンで、ページ内のすべての画面写真を切り替えられます。</p></div>
     </section>
 
   <section class="section" id="contents">
@@ -1155,6 +1155,7 @@ table.spec th { font-weight: 700; color: var(--color-brand-blue); background: #F
       <li><a href="#drawer">レジ金と集計・精算</a></li>
       <li><a href="#history">履歴・取消・仕訳CSV</a></li>
       <li><a href="#peer">端末連携（複数台で使う）</a></li>
+      <li><a href="#buttons">画面別ボタン・表示一覧（全網羅）</a></li>
       <li><a href="#trouble">困ったとき</a></li>
     </ol>
     </div>
@@ -1374,9 +1375,433 @@ table.spec th { font-weight: 700; color: var(--color-brand-blue); background: #F
     </div>
   </section>
 
+  <section class="section" id="buttons">
+    <div class="section-title-wrap">
+      <h2 class="section-title-en">09 / ALL BUTTONS</h2>
+      <span class="section-title-jp">画面別ボタン・表示一覧（全網羅）</span>
+    </div>
+    <div class="clean-card guide-card">
+      <p>矢切モード（統括部・関西支部）で現れる<strong>すべてのボタンと主な表示</strong>を、画面ごとに列挙します。同じ名前のボタンが複数画面にある場合は、画面ごとに意味が違うものは分けて書いています。共通操作は最初にまとめてあるので、まずそちらを読んでください。</p>
+
+      <h3>共通の見方・操作</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>表示・操作</th><th>意味</th></tr>
+        <tr><td>黄色く凹んだ表示</td><td>選択中／オンの状態です（選択ボタン、適用中の値引き、カートに入っている頒布物、音・消灯防止のオンなど）。選択ボタンはもう一度押すと選択が外れます。</td></tr>
+        <tr><td>点滅するボタン</td><td>いま押すべき確定系ボタンです（「次へ」「設定」「保存」「確定」「ログイン」「会計を確定」など）。点滅していない確定系ボタンは、入力が足りない・範囲外などの理由でまだ押せません。</td></tr>
+        <tr><td>押しても進まないボタン</td><td>無効化されています。見た目は通常のボタンとほぼ同じですが、押すとエラー音（短く3回）が鳴り、実行されません。各表の「押せない条件」を確認してください。</td></tr>
+        <tr><td>操作音</td><td>通常のボタンは短いタッチ音、確定・警告は長めの音、無効ボタンやエラーは3回のエラー音です。画面下の「音」で消せます。</td></tr>
+        <tr><td>画面の切り替わり</td><td>遷移ボタンは一度凹んでから画面が上から書き換わる演出が入ります。連打しても二重には実行されません。</td></tr>
+        <tr><td>前画面／次画面（n/m）</td><td>一覧のページ送りです。数字は「現在のページ／全ページ数」。端のページではその方向のボタンが無効になります。スクロールではなくページ送りで全件を見ます。</td></tr>
+        <tr><td>戻る</td><td>ひとつ前の画面へ戻ります。入力途中の画面では「入力破棄確認」が出ることがあります。ブラウザの戻るボタンでも同じ動きをします。</td></tr>
+        <tr><td>入力破棄確認（入力に戻る／破棄して戻る）</td><td>未保存の入力がある状態で戻ろうとしたときに出ます。「入力に戻る」で入力を続け、「破棄して戻る」で入力を捨てて戻ります。値を元に戻していれば確認は出ません。</td></tr>
+        <tr><td>赤い帯</td><td>エラー・警告です（不足額、範囲外、レジ金不足、接続切断など）。内容を読んで対処してください。</td></tr>
+        <tr><td>水色の※注記</td><td>その画面の操作案内です。※「入力後、「保存」を押してください」のように、次に押すボタンを示します。</td></tr>
+        <tr><td>画面左上のコード（C01AA等）と緑のタイトル</td><td>画面の識別コードと画面名です。問い合わせのときにこのコードを伝えると話が早いです。</td></tr>
+        <tr><td>長押し</td><td>長押し専用の操作はありません。接続コード等の文字列は、欄を押すと全選択されるので、そのままコピーできます。</td></tr>
+        <tr><td>物理キーボード</td><td>PCでは数字キー・Enter・Backspaceがテンキーと同じように使えます（パスワード画面含む）。</td></tr>
+      </table></div>
+
+      <h3>テンキー（全画面共通）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>キー</th><th>意味</th></tr>
+        <tr><td>１〜９・０</td><td>数字入力です。画面を開いた直後の最初の数字は、初期値を置き換えます（数量1の画面で「2」を押すと12ではなく2になります）。2桁目からは後ろに付きます。最大8桁までです。</td></tr>
+        <tr><td>訂正（左下）</td><td>入力を全部消して0（パスワードは空）に戻します。1文字だけ消すキーはありません。</td></tr>
+        <tr><td>確定（右下）</td><td>その画面の「設定」「保存」「次へ」「ログイン」と同じ動作です。操作段のボタンと併用できます。入力が不正な間は無効です。</td></tr>
+        <tr><td>黄色い値欄</td><td>入力中の値です。数量設定では値欄の両脇に「−」「＋」があり、1ずつ増減できます（0未満にはなりません）。</td></tr>
+      </table></div>
+
+      <h3>設定行（名称・価格などを押して開く入力）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>操作</th><th>意味</th></tr>
+        <tr><td>左側の項目ボタン（名称／価格／在庫数など）</td><td>押すとその項目だけの入力画面が全画面で開きます。右側に現在の値が表示されます。</td></tr>
+        <tr><td>入力画面の「設定」</td><td>入力値を元の画面へ反映して戻ります（まだ保存はされません）。空欄など不正な場合は無効です。</td></tr>
+        <tr><td>入力画面の「戻る」</td><td>変更を反映せずに戻ります。</td></tr>
+        <tr><td>選択画面の項目ボタン</td><td>黄色が選択中です。単一選択は押すと切り替わり、複数選択は押すたびにオン／オフが切り替わります。「設定」で反映、「戻る」で破棄です。選択が必須の画面では、未選択の間「設定」が無効です。</td></tr>
+        <tr><td>対象／対象外</td><td>選択画面の右端の表示です。「対象」が選択中、「対象外」が未選択を表します（表示自体はボタンではありません）。</td></tr>
+      </table></div>
+
+      <h3>上部帯（常時表示）</h3>
+      <div class="shots">
+        <figure class="shot"><img src="data:image/webp;base64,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" data-phone="data:image/webp;base64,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" alt="上部帯の拡大"><figcaption><b>上部帯。</b>左にユーザー・イベント・モード、中央に時刻と売上、右上に初期選択。</figcaption></figure>
+      </div>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>表示・ボタン</th><th>意味</th></tr>
+        <tr><td>左上1行目（水色）</td><td>ログイン中のユーザー名です。未選択時は「----」。</td></tr>
+        <tr><td>左上2行目</td><td>選択中のイベント名です。</td></tr>
+        <tr><td>左上3行目</td><td>選択中のモード名（矢切ディスカッション統括部／関西支部）です。</td></tr>
+        <tr><td>中央の時刻</td><td>現在時刻（時:分:秒）です。</td></tr>
+        <tr><td>売上○円／○会計</td><td>選択中イベントの総売上と会計件数です。値引き後の金額で、Square分も含みます。</td></tr>
+        <tr><td>右側の灰色パネル2段</td><td>上段はモードの略称（統括部／関西支部）、下段はイベントの日付です。デモモードでは下段が「デモモード」になります。</td></tr>
+        <tr><td>初期選択（右上）</td><td>どの画面・状態からでもモード選択へ戻ります。入力途中なら破棄確認が出ます。カートと適用中の値引きは保持されます。モードを変えると認証は外れ、パスワード再入力が必要です。</td></tr>
+      </table></div>
+
+      <h3>下部帯（常時表示）— 状態表示はここ</h3>
+      <div class="shots">
+        <figure class="shot"><img src="data:image/webp;base64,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" data-phone="data:image/webp;base64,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" alt="下部帯の拡大"><figcaption><b>下部帯。</b>左にメニュー／レジ、中央3行が通知・状態・現在地、右に音・消灯防止・明るさ。写真はデモモード表示。</figcaption></figure>
+      </div>
+      <p>中央の表示は3行あります。<strong>1行目</strong>は通知・エラー（「会計を記録しました」「レジ金不足　予備金を投入してください」「頒布物未登録」など）。<strong>2行目</strong>が同期・接続の状態表示、<strong>3行目</strong>が現在のモード略称・ユーザー・イベント名です。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>2行目の状態表示</th><th>意味と対処</th></tr>
+        <tr><td>オンライン（緑地）</td><td>クラウド（Firebase）に接続できていて、未送信の記録もありません。他の端末の変更もリアルタイムに反映されます。正常な状態です。</td></tr>
+        <tr><td>未送信 ○件（黄色地）</td><td>この端末で記録したが、まだクラウドへ送れていない件数です。記録自体は端末内に保存され、画面にも反映済みなので、<strong>そのまま会計を続けて大丈夫</strong>です。回線が戻ると自動で送信され、件数が減って「オンライン」に戻ります。送信は接続復帰時と15秒ごとに自動リトライされます。ただし、未送信が残っている間は<strong>ブラウザのサイトデータ（キャッシュ・ストレージ）を消したり、別のブラウザ／端末に移ったりしないでください</strong>（未送信分が失われます）。長時間減らない場合は回線（Wi-Fi／モバイルデータ）を確認してください。他の端末には未送信分はまだ見えていません。</td></tr>
+        <tr><td>オフライン（赤地）</td><td>クラウドに接続できていません。未送信が0件のときだけこの表示になります（未送信がある間は「未送信 ○件」が優先表示されます）。表示は端末内のキャッシュで、会計などの記録は続けられます。記録すると「未送信 ○件」に変わり、回線復帰で自動送信されます。オフライン中に複数端末で会計すると在庫がマイナスになることがあります。</td></tr>
+        <tr><td>親機（子機○台）</td><td>端末連携でこの端末が親機として動作中です。子機の台数が表示されます。この間、オンライン／未送信の表示は親機表示に置き換わります。</td></tr>
+        <tr><td>親機（子機○台・切断あり）（赤地）</td><td>接続していた子機が切断されました。1行目にも切断の通知が出ます。下部帯の上の赤い帯の「端末連携」から再接続の手順へ、「確認」で通知を閉じられます。</td></tr>
+        <tr><td>デモモード（黄色地）</td><td>デモ用サンプルデータで動作中です。本番データには影響しません。</td></tr>
+      </table></div>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン</th><th>意味</th></tr>
+        <tr><td>メニュー（左下）</td><td>どの画面からでもメニューへ戻ります。入力途中なら破棄確認が出ます。ログイン前（モード・イベント・ユーザー未選択、パスワード入力中）は表示されません。</td></tr>
+        <tr><td>レジ（左下）</td><td>どの画面からでもレジ画面へ戻ります。カート・適用中の値引き・Square決済済みの現金残りは保持され、続きから会計できます。ログイン前は表示されません。</td></tr>
+        <tr><td>音（右下）</td><td>操作音のオン／オフ切替です。黄色く凹んでいる間がオンです。設定は端末に保存されます。</td></tr>
+        <tr><td>消灯防止（右下）</td><td>画面が自動で消えるのを防ぎます。黄色がオンです。オンにすると全画面表示にも切り替わり、オフにすると戻ります（対応ブラウザのみ）。会場ではオン推奨です。バッテリー消費は増えます。</td></tr>
+        <tr><td>＊（右端）</td><td>画面の明るさ切替です。押すたびに5段階で暗くなり、最後まで行くと一番明るい状態に戻ります。端末自体の明るさ設定とは別で、このアプリの表示だけが変わります。</td></tr>
+        <tr><td>確認（切断通知の赤い帯）</td><td>子機切断の通知を閉じます。接続自体は復旧しません。</td></tr>
+        <tr><td>端末連携（切断通知の赤い帯）</td><td>端末連携画面を開きます。再接続の手順はこちらから。</td></tr>
+      </table></div>
+
+      <h3>初期選択・イベント選択・ユーザー選択</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン</th><th>意味・押せない条件</th></tr>
+        <tr><td>モード名ボタン</td><td>モードを選択します（黄色が選択中、再押下で解除）。矢切は統括部／関西支部を所属に合わせて選んでください。</td></tr>
+        <tr><td>イベント名ボタン（日付付き）</td><td>イベントを選択します。当日のイベントを選んでください。</td></tr>
+        <tr><td>ユーザー名ボタン</td><td>自分の名前を選択します。操作記録に名前が残ります。</td></tr>
+        <tr><td>ゲスト</td><td>パスワードなしで入ります。会計・履歴閲覧・集計閲覧・端末連携のみ可能です（後述の各画面で「ゲストでは表示されません」と書いたボタンが消えます。レイアウトはそのまま空欄になります）。</td></tr>
+        <tr><td>鉛筆アイコン（ユーザー名の右）</td><td>そのユーザーの名前・所属モードを変更します。認証済みユーザーのみ表示され、ゲスト・未認証では表示されません。</td></tr>
+        <tr><td>＋ ユーザー追加</td><td>新しいユーザーを登録します。認証済みユーザーのみ（ゲスト・未認証では表示されません）。</td></tr>
+        <tr><td>端末連携（初期選択画面）</td><td>ログイン前でも端末連携（親機化）ができます。</td></tr>
+        <tr><td>ユーザー管理（ユーザー選択画面）</td><td>ユーザー一覧の管理画面を開きます。認証済みユーザーのみ表示されます。</td></tr>
+        <tr><td>＋ イベントを作成（イベント選択画面）</td><td>新しいイベントを作成します。イベントが1件もないときは点滅します。ゲストでは表示されません。</td></tr>
+        <tr><td>戻る</td><td>前の選択画面へ戻ります。最初のモード選択では、ログイン済みの場合のみメニューへ戻れます（未ログインでは無効）。</td></tr>
+        <tr><td>次へ</td><td>選択を確定して次の画面へ進みます。未選択の間は無効で、選択すると点滅します。ユーザー選択の次へは、ゲスト以外はパスワード入力へ進みます。</td></tr>
+        <tr><td>前画面／次画面</td><td>イベント・ユーザーが多いときのページ送りです。</td></tr>
+      </table></div>
+
+      <h3>パスワード入力</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>テンキー（１〜９・０）</td><td>4桁のパスワードを入力します。表示は●（入力済み）と○（未入力）で、数字自体は見えません。</td></tr>
+        <tr><td>訂正</td><td>入力を全部消します。</td></tr>
+        <tr><td>確定／ログイン</td><td>4桁入力すると点滅し、押せるようになります。違う場合は赤い帯で「パスワードが違います」と出て、入力が消えます。パスワードは別途共有します。</td></tr>
+        <tr><td>戻る</td><td>ユーザー選択へ戻ります（ゲスト等を選び直せます）。</td></tr>
+        <tr><td>モード／ユーザーの表</td><td>いまログインしようとしているモードとユーザー名の確認表示です。</td></tr>
+      </table></div>
+      <p>認証はアプリを再読み込みすると外れ、再入力が必要です（Square決済からの復帰時は例外で、再入力は不要です）。</p>
+
+      <h3>メニュー</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン</th><th>意味</th></tr>
+        <tr><td>レジ</td><td>レジ画面へ。</td></tr>
+        <tr><td>頒布物</td><td>頒布物一覧・登録へ。ゲストでは表示されません。</td></tr>
+        <tr><td>値引き</td><td>値引き登録の一覧・管理へ。ゲストでは表示されません。</td></tr>
+        <tr><td>支払い制限</td><td>支払い制限登録の一覧・管理へ。ゲストでは表示されません。</td></tr>
+        <tr><td>レジ金</td><td>レジ金の確認・予備金・出金・調整へ。ゲストでは表示されません。</td></tr>
+        <tr><td>履歴</td><td>記録一覧へ（ゲストも閲覧可）。</td></tr>
+        <tr><td>集計・精算</td><td>ユーザー別配分と精算へ（ゲストは閲覧のみ）。</td></tr>
+        <tr><td>ユーザー管理</td><td>ユーザーの追加・名前変更・アーカイブへ。ゲストでは表示されません。</td></tr>
+        <tr><td>イベント選択</td><td>イベントを選び直します。イベントを変えるとカートと適用中の値引きは消えます。</td></tr>
+        <tr><td>端末連携</td><td>端末連携画面へ（ゲストも可）。</td></tr>
+      </table></div>
+
+      <h3>レジ画面</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>頒布物ボタン</td><td>押すと数量設定が開きます。名前・（残○）＝残り在庫・価格が表示されます。カートに入っているものは黄色で「×数量」が付きます。在庫無制限のものは残表示がありません。</td></tr>
+        <tr><td>完売表示の頒布物</td><td>残り在庫0です。カートに入っていない場合は押せません。カートに入っている場合は数量を減らすために押せます。</td></tr>
+        <tr><td>バリエーショングループのボタン</td><td>同じグループの頒布物が1項目に集約されています。押すと営業所・色などの選択画面が開きます。価格が複数ある場合は価格帯、残在庫は合計で表示されます。</td></tr>
+        <tr><td>合計表示</td><td>カートの合計金額と点数です。値引き適用中は値引き後の金額になります。</td></tr>
+        <tr><td>次へ</td><td>会計確認へ進みます。カートが空の間は無効で、1点でも入ると点滅します。</td></tr>
+        <tr><td>前画面／次画面</td><td>頒布物が多いときのページ送りです。</td></tr>
+        <tr><td>レジ金不足の赤い帯</td><td>レジ金合計が少ない、または小額金種が不足しています。予備金の投入を検討してください（精算完了後は出ません）。</td></tr>
+        <tr><td>頒布物未登録の赤い帯</td><td>頒布物が1件も登録されていません。「頒布物」画面から登録してください（ゲストは登録できないので、ログインした人に頼んでください）。</td></tr>
+      </table></div>
+
+      <h3>数量設定</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>テンキー・−／＋</td><td>数量を決めます。最初の数字は初期値を置き換えます。在庫上限を超える数量は設定できません（赤い帯で上限が表示されます）。</td></tr>
+        <tr><td>設定（操作段／テンキーの確定）</td><td>数量をカートへ反映してレジへ戻ります。数量0で設定するとカートから外れます。</td></tr>
+        <tr><td>戻る</td><td>数量を変更せずに戻ります。</td></tr>
+        <tr><td>品名・単価・小計の表</td><td>対象の頒布物と、入力中の数量での小計です。</td></tr>
+      </table></div>
+
+      <h3>バリエーション選択（営業所・色など）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>軸1の選択ボタン（営業所など）</td><td>複数選択できます（黄色が選択中）。残在庫とカート投入数が表示されます。完売・取扱なしの組み合わせは押せません。</td></tr>
+        <tr><td>軸2の選択ボタン（色など）</td><td>選んだ軸1ごとに順番に表示されます（「営業所：高津（1/2）」のような進捗表示付き）。こちらも複数選択できます。軸2のない品目はこの画面を飛ばします。</td></tr>
+        <tr><td>次へ／確定</td><td>軸1画面では軸2選択へ、最後の画面では選んだ組み合わせを各1点ずつカートへ入れてレジへ戻ります。何も選んでいない間は無効です。数量を増やしたい場合は会計確認で変更してください。</td></tr>
+        <tr><td>戻る</td><td>軸2画面からは軸1画面へ、軸1画面からはレジへ戻ります。選択状態は保持されます。</td></tr>
+        <tr><td>カート投入済みの取消</td><td>すでにカートに入っている組み合わせの一覧と、各行の「取消」でその品目をカートから外せます。</td></tr>
+      </table></div>
+
+      <h3>会計確認</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>明細の行</td><td>押すとその品目の数量設定が開きます。品名・受取人・単価・数量・金額が表示されます。</td></tr>
+        <tr><td>削除（各行）</td><td>その品目をカートから外します。</td></tr>
+        <tr><td>値引き／値引き −○円</td><td>値引き選択画面を開きます。適用中は差し引かれている合計額がボタンに表示されます。カートが空の間は無効です。</td></tr>
+        <tr><td>カートを空にする</td><td>カートと適用中の値引きをすべて取り消します。カートが空の間は無効です。</td></tr>
+        <tr><td>戻る</td><td>レジ画面へ戻ります。カートは保持されます。</td></tr>
+        <tr><td>次へ</td><td>会計方式選択へ進みます。カートが空の間は無効です。</td></tr>
+        <tr><td>小計・値引き・合計の行</td><td>値引き前小計、値引き合計、支払額です。</td></tr>
+        <tr><td>前画面／次画面</td><td>明細が多いときのページ送りです。</td></tr>
+      </table></div>
+
+      <h3>値引き選択・値引き入力</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>値引き名ボタン</td><td>押すと金額入力画面へ進みます。適用できる頒布物の範囲が表示されます。適用中は黄色で「適用中 −○円」と表示され、押すと金額を変更できます。</td></tr>
+        <tr><td>取消（適用中の値引き）</td><td>その値引きの適用を外します。</td></tr>
+        <tr><td>戻る／確定（値引き選択）</td><td>どちらも会計確認へ戻ります。適用した値引きは保持されます。複数適用する場合は、1つ適用するごとにこの画面へ戻るので続けて選んでください。</td></tr>
+        <tr><td>テンキー（値引き入力）</td><td>換算額を任意に入力します。適用対象小計・値引き額・対象残額が表示されます。</td></tr>
+        <tr><td>超過の赤い帯</td><td>入力額が適用対象の小計を超えています。超過分は切り捨てでお釣りは出ませんが、そのまま確定できます。</td></tr>
+        <tr><td>確定（操作段／テンキーの確定）</td><td>値引きを適用して値引き選択へ戻ります。0円でも確定できます（適用なしと同じです）。</td></tr>
+        <tr><td>戻る（値引き入力）</td><td>金額を変更せずに値引き選択へ戻ります。入力途中なら破棄確認が出ます。</td></tr>
+        <tr><td>前画面／次画面</td><td>値引きが多いときのページ送りです。</td></tr>
+      </table></div>
+
+      <h3>会計方式選択・Square額入力</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>現金</td><td>全額現金です。次に受け取った金種を入力します。現金不可の頒布物が含まれると「選択できません」と表示され押せません。</td></tr>
+        <tr><td>一部Square</td><td>Square額を任意入力して、残りを現金で受け取ります。支払い制限でSquare額の範囲が1点に固定される場合は押せません。</td></tr>
+        <tr><td>Square</td><td>全額Squareです。Square不可の頒布物が含まれると押せません。</td></tr>
+        <tr><td>支払い制限の案内</td><td>制限がある場合に「Square額は○円〜○円の範囲です」と表示されます。明細行にも制限の種類が付きます。</td></tr>
+        <tr><td>戻る</td><td>会計確認へ戻ります（数量変更・削除・値引きのやり直しができます）。</td></tr>
+        <tr><td>次へ</td><td>選んだ方式の画面へ進みます。方式未選択の間は無効です。</td></tr>
+        <tr><td>テンキー（Square額入力）</td><td>Squareで払う額を入力します。合計・Square額・現金分が表示されます。</td></tr>
+        <tr><td>範囲外の赤い帯</td><td>入力額が支払い制限の範囲外です。範囲内になるまで「確定」は無効です。</td></tr>
+        <tr><td>確定（Square額入力）</td><td>Square決済画面へ進みます。Square額0円は全額現金、合計と同額は全額Squareとして扱われます。</td></tr>
+        <tr><td>戻る（Square額入力）</td><td>会計方式選択へ戻ります。</td></tr>
+      </table></div>
+
+      <h3>Square決済・手動記録・完了</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>Squareアプリを開く</td><td>同じ端末のSquareアプリを金額入りで開きます。決済完了で自動的にレジへ戻り記録されます。client_id未設定・Sandbox用ID・デモモードでは無効です（理由が画面に表示されます）。</td></tr>
+        <tr><td>Squareで決済済みとして記録</td><td>別端末（iPad等）で決済した場合に使います。確認画面の「記録する」で記録され、現金残りがあれば金種入力へ続きます。</td></tr>
+        <tr><td>記録する／戻る（手動記録確認）</td><td>「記録する」で確定、「戻る」でSquare決済画面へ戻ります。金額をよく確認してから記録してください（Square会計は履歴から取消できません）。</td></tr>
+        <tr><td>client_id行</td><td>Square連携用のApplication IDの設定です。通常は設定済みなので触らないでください。押すと入力画面が開きます。</td></tr>
+        <tr><td>コピー行</td><td>コールバックURL（固定）をクリップボードへコピーします。Square側の登録確認用です。</td></tr>
+        <tr><td>Square決済額・現金残りの表示</td><td>一部Squareの場合に、Squareで払う額と決済後に現金で受け取る額が表示されます。</td></tr>
+        <tr><td>戻る（Square決済）</td><td>会計方式選択へ戻ります。カートは保持されます。</td></tr>
+        <tr><td>次へ（Square決済完了）</td><td>完了画面を閉じてレジへ戻ります。取引IDが表示される場合は控えとして確認できます。</td></tr>
+      </table></div>
+
+      <h3>現金会計（金種入力）・お釣り</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>金種の行（10,000円〜1円）</td><td>行を押すと枚数設定テンキーが開き、枚数を直接入力できます。</td></tr>
+        <tr><td>−／＋（各金種）</td><td>枚数を1枚ずつ増減します。0枚の金種の「−」は無効です。枚数の数字欄に直接入力もできます（PC向け）。</td></tr>
+        <tr><td>合計表示</td><td>支払額（現金分）と点数です。一部Squareの場合はSquare済み額も表示されます。</td></tr>
+        <tr><td>会計を確定</td><td>受け取り額が支払額以上で点滅します。足りない状態で押すと赤い帯で不足額が出て確定されません。お釣りがちょうど作れない場合は1回目で警告、もう一度押すと作れる範囲のお釣りで確定し、不足分は調整として記録されます。</td></tr>
+        <tr><td>戻る</td><td>会計方式選択へ戻ります（全額現金の場合は会計確認ではなく方式選択です）。入力した金種は破棄確認の対象です。</td></tr>
+        <tr><td>お釣り額・金種提案表</td><td>渡すお釣りの合計と金種内訳です。渡さない金種も0枚で表示されます。ちょうどの場合は「（ちょうど）」と表示されます。</td></tr>
+        <tr><td>実際に渡した金種が違う（切替）</td><td>オンにすると実際に渡した金種の入力欄が開きます。提案と違う金種で渡した場合に使います。</td></tr>
+        <tr><td>差額を調整として記録</td><td>実際に渡した額と本来のお釣りの差額を調整として記録します。差額がある場合のみ押せます。</td></tr>
+        <tr><td>次へ（お釣り）</td><td>会計を終えてレジへ戻ります。お釣りを渡してから押してください。</td></tr>
+      </table></div>
+
+      <h3>頒布物一覧・頒布物管理</h3>
+      <p>ゲストではこの画面自体が表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>鉛筆アイコン（各行）</td><td>その頒布物の編集画面を開きます。</td></tr>
+        <tr><td>アーカイブ／解除（各行）</td><td>アーカイブするとレジ画面と通常一覧から隠れます（削除ではありません）。アーカイブ済み表示中は「解除」で戻せます。過去の売上・在庫計算には影響しません。</td></tr>
+        <tr><td>行の表示</td><td>価格・受取人・残り在庫（初期在庫）・販売数と販売額が表示されます。セットは構成品も表示されます。</td></tr>
+        <tr><td>アーカイブ済みも表示／アーカイブ済み表示中（切替）</td><td>アーカイブ済みの頒布物も一覧に含めるかどうかを切り替えます。黄色が表示中です。</td></tr>
+        <tr><td>＋ セットを登録</td><td>既存頒布物の組み合わせセットを新規登録します。</td></tr>
+        <tr><td>＋ 頒布物を登録</td><td>単品を新規登録します。1件もないときは点滅します。</td></tr>
+        <tr><td>名称行</td><td>頒布物名を設定します（空欄では保存できません）。</td></tr>
+        <tr><td>価格行</td><td>価格をテンキーで設定します。セットは構成品合計が初期値で、手動変更もできます。無料配布オンの間は押せません。</td></tr>
+        <tr><td>無料配布（切替）</td><td>オンで価格0円の無料配布になります。オフに戻すと元の価格に戻ります。</td></tr>
+        <tr><td>構成品行（セットのみ）</td><td>構成品と数量を設定します。各品目の−／＋で数量を変え、1つ以上選ぶと「設定」が押せます。構成品にできる単品がない場合は先に単品を登録してください。</td></tr>
+        <tr><td>在庫数行・−／＋</td><td>初期在庫を設定します。行を押すとテンキー、−／＋で1ずつ増減できます。在庫無制限オンの間は押せません。</td></tr>
+        <tr><td>在庫無制限（切替）</td><td>オンで在庫管理をしません（完売表示が出なくなります）。</td></tr>
+        <tr><td>バリエーション行</td><td>グループ名と軸1・軸2（営業所・色など）を設定します。同じグループ名の頒布物はレジで1項目に集約されます。グループ名を空にすると通常の頒布物に戻ります。</td></tr>
+        <tr><td>支払い制限行</td><td>この頒布物の制限を「制限なし／Square不可（現金のみ）／現金不可（Squareのみ）」から選びます。</td></tr>
+        <tr><td>売上を受け取る人（選択）</td><td>配分の受取人を複数選択できます。複数人の場合は等分されます。1人以上選ばないと保存できません。</td></tr>
+        <tr><td>保存／戻る</td><td>「保存」で登録・変更を確定します（名称・受取人などが揃うまで無効）。「戻る」は未保存変更の破棄確認を挟みます。価格・受取人の変更は過去の売上には遡りません。</td></tr>
+        <tr><td>前画面／次画面</td><td>一覧・構成品選択のページ送りです。</td></tr>
+      </table></div>
+
+      <h3>値引き一覧・値引き管理</h3>
+      <p>ゲストでは表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>鉛筆アイコン／アーカイブ／解除（各行）</td><td>編集画面を開く／一覧と会計の選択肢から隠す／戻す、です。アーカイブしても過去の会計記録は残ります。</td></tr>
+        <tr><td>行の表示</td><td>値引き名と適用対象の概要が表示されます。</td></tr>
+        <tr><td>アーカイブ済みも表示（切替）</td><td>アーカイブ済みも一覧に含めます。</td></tr>
+        <tr><td>＋ 値引きを登録</td><td>新規登録します。1件もないときは点滅します。</td></tr>
+        <tr><td>名称行</td><td>値引き名（例：エナドリ払い）を設定します。</td></tr>
+        <tr><td>適用対象行</td><td>適用できる頒布物を選びます。</td></tr>
+        <tr><td>全頒布物に適用</td><td>押すと個別の頒布物もすべて選択状態（対象）になります。もう一度押すとすべて外れます。個別に1件外すと全適用は解除され、個別に全件選ぶと全適用として扱われます。</td></tr>
+        <tr><td>頒布物の行（適用対象設定）</td><td>押すたびに対象／対象外が切り替わります。0件のままでは「設定」が押せません。</td></tr>
+        <tr><td>保存／戻る</td><td>名称と対象が揃うまで「保存」は無効です。金額は登録しません（会計ごとに入力します）。</td></tr>
+      </table></div>
+
+      <h3>支払い制限一覧・支払い制限管理</h3>
+      <p>ゲストでは表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>鉛筆アイコン／アーカイブ／解除（各行）</td><td>編集／隠す／戻すです。アーカイブすると対象頒布物の制限も解除されます。</td></tr>
+        <tr><td>行の表示</td><td>種別（Square不可／現金不可）と対象の頒布物名が表示されます。</td></tr>
+        <tr><td>アーカイブ済みも表示（切替）</td><td>アーカイブ済みも一覧に含めます。</td></tr>
+        <tr><td>＋ 支払い制限を登録</td><td>新規登録します。1件もないときは点滅します。</td></tr>
+        <tr><td>名称行</td><td>制限の名前（例：委託分は現金のみ）を設定します。</td></tr>
+        <tr><td>種別行</td><td>「Square不可（現金のみ）」か「現金不可（Squareのみ）」を選びます。</td></tr>
+        <tr><td>対象行</td><td>制限をかける頒布物を複数選択します。保存すると対象頒布物に制限が反映されます。対象から外して保存すると、その頒布物の制限は外れます。0件では保存できません。</td></tr>
+        <tr><td>保存／戻る</td><td>名称・種別・対象が揃うまで「保存」は無効です。</td></tr>
+      </table></div>
+
+      <h3>レジ金画面</h3>
+      <p>ゲストでは表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>金種別表・合計</td><td>レジ内の金種ごとの枚数と合計額です。マイナスの金種は赤く表示され、記録漏れの可能性があります。</td></tr>
+        <tr><td>ユーザー別表</td><td>配分額と出金可能額、内訳（準備金・売上・出金済・調整・受入・送出・他モード残）が表示されます。</td></tr>
+        <tr><td>準備金・予備金を追加</td><td>予備金追加画面を開きます。記録が1件もないとき、またはレジ金不足のときに点滅します。</td></tr>
+        <tr><td>途中出金</td><td>出金記録画面を開きます。</td></tr>
+        <tr><td>調整（経費・過不足）</td><td>過不足調整画面を開きます。</td></tr>
+        <tr><td>他モードへ受け渡し</td><td>団体間調整画面を開きます（他モード・他イベントへ配分を渡す）。</td></tr>
+        <tr><td>前画面／次画面</td><td>ユーザーが多いときのページ送りです。</td></tr>
+      </table></div>
+
+      <h3>予備金追加</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>入れた人行</td><td>予備金を入れた人を選びます。精算でこの人の配分に戻ります。</td></tr>
+        <tr><td>メモ行</td><td>任意のメモを設定します。履歴に表示されます。</td></tr>
+        <tr><td>入れる金種（行・−／＋・枚数欄）</td><td>入れた現金を金種ごとに記録します。行タップで枚数テンキーが開きます。</td></tr>
+        <tr><td>○円を追加</td><td>合計が0円の間は無効です。押すと記録され、レジ金画面へ戻ります。</td></tr>
+        <tr><td>戻る</td><td>記録せずに戻ります（入力途中なら破棄確認）。</td></tr>
+      </table></div>
+
+      <h3>出金記録／精算支払い（2段階）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>出金する人／配分を渡す人行</td><td>配分を渡す相手を選びます。精算支払いから開いた場合は固定され変更できません。</td></tr>
+        <tr><td>メモ行</td><td>任意のメモです。精算支払いでは「精算支払い」が初期値です。</td></tr>
+        <tr><td>出金額／渡す額テンキー</td><td>渡す金額を入力します。出金可能額を超えると赤い帯が出て次へ進めません。Square分は現金で出金できません。</td></tr>
+        <tr><td>配分残高・出金可能額の表示</td><td>その人の配分と、いま現金で渡せる上限です。</td></tr>
+        <tr><td>次へ（1段階目）</td><td>金額が正しく入力されるまで無効です。押すと金種調整（2段階目）へ進みます。</td></tr>
+        <tr><td>出す金種／渡す金種（行・−／＋）</td><td>提案の金種が入っています。実際に渡す金種に合わせて修正できます。金種の横の（○）はレジ内の在庫枚数です。在庫を超える枚数は赤くなり確定できません。</td></tr>
+        <tr><td>○円を出金／○円の支払いを記録（2段階目）</td><td>金種合計が出金額と一致し、在庫の範囲内のときだけ押せます。一致しない場合は警告が出ます。配分より少なく渡した分は未払いとして残り、多く渡した分は渡し過ぎとして残ります。</td></tr>
+        <tr><td>戻る（1段階目）／戻る（2段階目）</td><td>1段階目は画面を閉じ、2段階目は金額入力へ戻ります（入力は保持されます）。</td></tr>
+      </table></div>
+
+      <h3>過不足調整（2段階）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>種別行</td><td>「経費支出（レジから出す・負担者の配分が減る）」「現金不足（実物が台帳より少ない・負担者の配分が減る）」「現金余剰（実物が台帳より多い・対象者の配分が増える）」から選びます。</td></tr>
+        <tr><td>負担者／対象ユーザー行</td><td>配分が増減する人を選びます。</td></tr>
+        <tr><td>メモ行</td><td>任意のメモです（経費の内容など）。</td></tr>
+        <tr><td>調整額テンキー</td><td>調整する金額を入力します。</td></tr>
+        <tr><td>次へ（1段階目）</td><td>金額入力後、金種調整へ進みます。</td></tr>
+        <tr><td>対象の金種（行・−／＋）</td><td>増減する金種を合わせます。出す調整ではレジ内在庫を超えられません。</td></tr>
+        <tr><td>調整を記録（±○円）</td><td>金種合計が調整額と一致するときだけ押せます。</td></tr>
+        <tr><td>戻る</td><td>1段階目は閉じ、2段階目は金額入力へ戻ります。</td></tr>
+      </table></div>
+
+      <h3>団体間調整（他モードへ受け渡し・2段階）</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>相手モード行</td><td>渡し先のモード（統括部⇔関西支部など）を選びます。</td></tr>
+        <tr><td>受け入れ先行</td><td>渡し先イベントを選びます。</td></tr>
+        <tr><td>配分を受け取る人行</td><td>配分の持ち主を選びます。集計・精算から開いた場合は固定です。</td></tr>
+        <tr><td>メモ行</td><td>任意のメモです。</td></tr>
+        <tr><td>受け渡し額テンキー</td><td>渡す金額です。その人の出金可能額が上限です。</td></tr>
+        <tr><td>次へ（1段階目）</td><td>相手・金額が揃うまで無効です。</td></tr>
+        <tr><td>渡す金種（行・−／＋）</td><td>提案が入っています。実際に渡す金種に合わせます。</td></tr>
+        <tr><td>○円を受け渡す（2段階目）</td><td>金種合計が受け渡し額と一致し、在庫範囲内のときだけ押せます。送出と受入の記録が対で残ります。</td></tr>
+        <tr><td>戻る</td><td>1段階目は閉じ、2段階目は金額入力へ戻ります。</td></tr>
+      </table></div>
+
+      <h3>履歴・記録取消確認</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>記録の行</td><td>種別（売上・準備金・途中出金・調整・取消・モード間受け渡し等）、金額、時刻、操作者、対象、明細（品目・値引き内訳・一部Square内訳など）が新しい順に表示されます。取消済みは打ち消し線と「取消済み」表示になります。</td></tr>
+        <tr><td>取消（各行）</td><td>その記録を取り消します。確認画面の「取り消す」で実行され、逆仕訳として記録されます（元の記録は残り、在庫・レジ金・売上は自動で戻ります）。モード間受け渡しは相手側のペアも同時に取り消されます。</td></tr>
+        <tr><td>取消が表示されない記録</td><td>Square・一部Squareの会計、取消記録自体、取消済みの記録にはボタンがありません（枠だけ空く場合があります）。ゲストではすべての取消ボタンが表示されません。</td></tr>
+        <tr><td>戻る／取り消す（確認画面）</td><td>「戻る」で何もせず履歴へ、「取り消す」で実行します。</td></tr>
+        <tr><td>↓ 複式簿記CSV</td><td>仕訳CSVをダウンロードします。記録が0件の間は無効です。ゲストでは表示されません。</td></tr>
+        <tr><td>前画面／次画面</td><td>記録のページ送りです。</td></tr>
+      </table></div>
+
+      <h3>集計・精算</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>前画面／次画面</td><td>ユーザーごとの画面（自分が先頭）、全体集計、他モード残高、後渡しのページを切り替えます。ページ表示はn/mです。</td></tr>
+        <tr><td>ユーザー名・配分表示</td><td>その人の配分額です。マイナスは「（渡し過ぎ）」、0円は「（支払い済み）」と表示されます。</td></tr>
+        <tr><td>全体行</td><td>総売上・会計数・Square分・レジ金・未払い配分（・渡し過ぎ）が常時表示されます。</td></tr>
+        <tr><td>売上集計（頒布物別）表</td><td>その人の頒布物別販売数と売上、売上合計です。行が多い場合は次ページに続きます。</td></tr>
+        <tr><td>配分表</td><td>準備金・売上・出金・調整・モード間受入／送出・Square分・現金売上・現金配分額・金種配分額の内訳です。</td></tr>
+        <tr><td>金種配分提案</td><td>その人に渡す金種の提案です。全員分を見て金種構成が公平になるよう計算されます。ちょうど分けられない場合は差額が表示され、差額は配分残高として残ります。</td></tr>
+        <tr><td>他モードに残っている配分</td><td>他モード・他イベントに残っているその人の配分です。</td></tr>
+        <tr><td>支払いを記録</td><td>金種提案を初期値として精算支払い画面を開きます。配分が0円以下の人では無効です。ゲストでは表示されません。</td></tr>
+        <tr><td>団体間調整</td><td>その人の配分を他モードへ渡す画面を開きます。配分が0円以下では無効です。ゲストでは表示されません。</td></tr>
+        <tr><td>全体集計ページの案内</td><td>「精算完了」（レジ金0円・全員支払い済み）、「配分額どおりに分けられます」、「差額最小の配分を表示しています」のいずれかが表示されます。</td></tr>
+        <tr><td>後渡しページ</td><td>金種の都合で生じた差額の、後日の受け渡し（誰から誰へいくら）の一覧です。</td></tr>
+      </table></div>
+
+      <h3>ユーザー管理・ユーザー編集・アーカイブ確認</h3>
+      <p>ゲスト・未認証では表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味</th></tr>
+        <tr><td>鉛筆アイコン（各行）</td><td>そのユーザーの名前・所属モードを変更します。名前を変えると過去の記録の表示も新しい名前になります。所属モードを外すとそのモードの選択肢から消えます（最低1モード必要です）。</td></tr>
+        <tr><td>復帰（アーカイブ済み表示中）</td><td>アーカイブしたユーザーを元に戻します。アーカイブ前の所属モードに復帰します。</td></tr>
+        <tr><td>アーカイブ済み（切替）</td><td>アーカイブ済みユーザーの一覧表示を切り替えます。</td></tr>
+        <tr><td>＋ ユーザー追加</td><td>新しいユーザーを登録します。ユーザーが0人のときは点滅します。</td></tr>
+        <tr><td>ユーザー名行</td><td>名前を設定します。空欄・既存名との重複・「ゲスト」は保存できません。</td></tr>
+        <tr><td>所属モード行</td><td>所属するモードを複数選択します。共通ユーザーはモード間で同一人物として扱われます。</td></tr>
+        <tr><td>アーカイブ（編集画面）</td><td>確認画面を経て、全モードの選択肢からそのユーザーを除外します。過去の記録と配分は残ります。自分をアーカイブするとユーザー選択へ戻ります。</td></tr>
+        <tr><td>戻る／アーカイブする（確認画面）</td><td>「戻る」で中止、「アーカイブする」で実行します。</td></tr>
+        <tr><td>保存／戻る（編集画面）</td><td>保存中は「保存中…」と表示されボタンが無効になります。</td></tr>
+        <tr><td>前画面／次画面</td><td>ユーザーが多いときのページ送りです。</td></tr>
+      </table></div>
+
+      <h3>イベント作成</h3>
+      <p>ゲストでは表示されません。</p>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>イベント名行</td><td>イベント名（例：C109）を設定します。</td></tr>
+        <tr><td>日付行</td><td>テンキーでYYYYMMDDの8桁を入力します（例：20261231）。不正な日付は設定できません。</td></tr>
+        <tr><td>頒布物をコピーする元イベント行</td><td>任意です。「コピーしない」か、コピー元イベントを選びます。矢切は頒布物カタログが共有のため、通常はコピー不要です。</td></tr>
+        <tr><td>作成</td><td>イベント名と日付が揃うまで無効です。作成するとイベント選択に戻り、新しいイベントが選択状態になります。</td></tr>
+        <tr><td>戻る</td><td>作成せずに戻ります。</td></tr>
+      </table></div>
+
+      <h3>端末連携</h3>
+      <div class="guide-table-wrap"><table class="spec">
+        <tr><th>ボタン・表示</th><th>意味・押せない条件</th></tr>
+        <tr><td>状態・案内の表</td><td>現在の連携状態（未接続／親機（子機○台接続中）など）と案内が表示されます。</td></tr>
+        <tr><td>WebRTC 親機</td><td>この端末を親機にします。子機はローカル版（TIMSレジ）です。選択して「次へ」で手順へ進みます。</td></tr>
+        <tr><td>WebRTC 子機／親機サーバーへ接続</td><td>コミケ版では使えません。選んで進むと理由が赤い帯で表示されます。子機にする端末ではローカル版を開いてください。</td></tr>
+        <tr><td>設定方法</td><td>手順と推奨構成の説明を開きます。話題（WebRTC 親機の手順／ローカル版子機の手順／回線と注意）を選んで「次へ」で読み、「戻る」で戻ります。</td></tr>
+        <tr><td>次へ（方式選択）</td><td>方式を選ぶまで無効です。選んだ方式をもう一度押すと選択が外れます。</td></tr>
+        <tr><td>接続コードを発行する</td><td>子機へ渡す接続コード（QR＋文字列）を発行します。子機1台につき1つ必要です。発行中は無効になります。</td></tr>
+        <tr><td>接続コードをコピー</td><td>接続コードをクリップボードへコピーします。QRが読めない場合はメッセージ等で子機へ送ってください。コード欄を押すと全選択もできます。</td></tr>
+        <tr><td>子機へ渡した</td><td>接続コードを渡し終えたら押して、応答コードの受け取りへ進みます。</td></tr>
+        <tr><td>応答コードをQRで読み取る</td><td>カメラで子機の応答コードQRを読み取ります。カメラが使えない場合は貼り付け欄を使ってください。</td></tr>
+        <tr><td>QR読み取りをやめる</td><td>カメラを閉じて貼り付け入力に戻ります。</td></tr>
+        <tr><td>応答コード貼り付け欄</td><td>子機の応答コードを貼り付けます。</td></tr>
+        <tr><td>応答コードで接続</td><td>貼り付けた応答コードで接続します。欄が空の間は無効です。接続できると手順表が「接続完了」になります。</td></tr>
+        <tr><td>もう1台追加</td><td>接続コードの発行に戻り、次の子機をつなげます。</td></tr>
+        <tr><td>親機を終了</td><td>全子機との接続を切って親機をやめます。子機側には切断画面が出ます。</td></tr>
+        <tr><td>この方式の設定方法を見る</td><td>各手順画面から説明を開きます。「戻る」で元の手順に戻ります。</td></tr>
+        <tr><td>戻る</td><td>手順を1つ戻る、または方式選択・元の画面へ戻ります。親機として接続中でも画面を閉じるだけでは切断されません。</td></tr>
+        <tr><td>手順表</td><td>「接続コードを発行する→子機へ接続コードを渡す→子機の応答コードを貼り付ける→接続完了」の進み具合です。済んだ手順には（済）が付きます。</td></tr>
+      </table></div>
+      <p>親機がゲストの間は子機もゲスト扱いになります。子機が切断されると親機の下部帯に「親機（子機○台・切断あり）」と赤い帯の通知が出ます。</p>
+
+      <div class="note"><p class="label">ゲストで消えるボタンまとめ</p><p>メニューの「頒布物」「値引き」「支払い制限」「レジ金」「ユーザー管理」、ユーザー選択の鉛筆アイコン・「＋ ユーザー追加」・「ユーザー管理」、イベント選択の「＋ イベントを作成」、履歴の「取消」「↓ 複式簿記CSV」、集計・精算の「支払いを記録」「団体間調整」が表示されません（場所は空欄のままです）。会計・値引き適用・Square・履歴閲覧・集計閲覧・イベント選択・端末連携はゲストでも使えます。</p></div>
+    </div>
+  </section>
+
   <section class="section" id="trouble">
     <div class="section-title-wrap">
-      <h2 class="section-title-en">09 / TROUBLESHOOTING</h2>
+      <h2 class="section-title-en">10 / TROUBLESHOOTING</h2>
       <span class="section-title-jp">困ったとき</span>
     </div>
     <div class="clean-card guide-card">
